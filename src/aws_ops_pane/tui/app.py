@@ -1,0 +1,283 @@
+"""The Textual application: context switching, login, loading (docs/design.md §4.1)."""
+
+import logging
+import shlex
+from collections.abc import Callable
+from typing import Any, ClassVar
+
+from textual import work
+from textual.app import App, SuspendNotSupported
+from textual.binding import Binding, BindingType
+from textual.worker import get_current_worker
+
+from aws_ops_pane.aws.context import LoginCommand, ProfileInfo
+from aws_ops_pane.config.startup import Startup
+from aws_ops_pane.core.errors import AppError, AuthExpiredError, LoadCancelledError
+from aws_ops_pane.core.graph import LoadStatus, ResourceGraph
+from aws_ops_pane.core.i18n import t
+from aws_ops_pane.core.view import default_views
+from aws_ops_pane.tui.screens.dialogs import ConfirmScreen, HelpScreen, PickerItem, PickerScreen
+from aws_ops_pane.tui.screens.main import MainScreen
+from aws_ops_pane.tui.services import Connection, Services
+from aws_ops_pane.tui.widgets.bars import described, key_label
+from aws_ops_pane.tui.widgets.resource_table import ResourceTable
+
+log = logging.getLogger(__name__)
+
+_MAIN_ONLY_ACTIONS = frozenset({"refresh", "pick_context", "help", "quit"})
+
+
+class OpsPaneApp(App[None]):
+    CSS_PATH = "styles/app.tcss"
+    TITLE = "aws-ops-pane"
+    ENABLE_COMMAND_PALETTE = False
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("ctrl+r", "refresh", "action.refresh", key_display="^R"),
+        Binding("p", "pick_context", "action.context"),
+        Binding("question_mark", "help", "action.help", key_display="?"),
+        Binding("q", "quit", "action.quit"),
+    ]
+
+    def __init__(self, services: Services, startup: Startup) -> None:
+        super().__init__()
+        self.services = services
+        self._startup = startup
+        self._main = MainScreen(
+            default_views(services.registry), services.registry, extra_bindings=self.BINDINGS
+        )
+        self._connection: Connection | None = None
+        self._generation = 0
+
+    # ------------------------------------------------------------------ lifecycle
+
+    def on_mount(self) -> None:
+        theme = self.services.settings.ui.theme
+        if theme in self.available_themes:
+            self.theme = theme
+        else:
+            log.warning("unknown theme in the config file: %s", theme)
+        self.push_screen(self._main)
+        self.call_after_refresh(self._start)
+
+    def _start(self) -> None:
+        if self._startup.profile:
+            self.open_context(self._startup.profile, self._startup.region)
+        else:
+            self.action_pick_context()
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """App-level keys act on the main screen only, never underneath a dialog."""
+        return action not in _MAIN_ONLY_ACTIONS or self.screen is self._main
+
+    @property
+    def main(self) -> MainScreen:
+        return self._main
+
+    @property
+    def connection(self) -> Connection | None:
+        return self._connection
+
+    def _ui(self, callback: Callable[..., Any], *args: Any) -> None:
+        """Run ``callback`` on the UI thread, unless this worker has been cancelled."""
+        if not get_current_worker().is_cancelled:
+            self.call_from_thread(callback, *args)
+
+    # ------------------------------------------------------------------ context
+
+    def open_context(self, profile_name: str, region: str | None) -> None:
+        """Switch to a profile and region: identify, then load (CTX-04, CTX-08)."""
+        self._generation += 1
+        self._connection = None
+        self.workers.cancel_group(self, "load")
+        self._main.clear_graph()
+        self._main.set_context(None)
+        self._main.begin_load()
+        self._connect(profile_name, region, self._generation)
+
+    @work(thread=True, exclusive=True, group="context")
+    def _connect(self, profile_name: str, region: str | None, generation: int) -> None:
+        try:
+            profile = self.services.find_profile(profile_name)
+        except AppError as exc:
+            self._ui(self._connect_failed, str(exc), generation)
+            return
+        chosen = region or profile.region
+        if chosen is None:
+            self._ui(self._choose_region, profile)
+            return
+        try:
+            connection = self.services.connect(profile, chosen, read_only=self._startup.read_only)
+        except AuthExpiredError:
+            self._ui(self._offer_login, profile, chosen)
+        except AppError as exc:
+            self._ui(self._connect_failed, str(exc), generation)
+        else:
+            self._ui(self._connected, connection, generation)
+
+    def _connect_failed(self, message: str, generation: int) -> None:
+        if generation != self._generation:
+            return
+        log.warning("cannot open context: %s", message)
+        self._main.end_load()
+        self.notify(message, title=t("error.connect"), severity="error", timeout=10, markup=False)
+
+    def _connected(self, connection: Connection, generation: int) -> None:
+        if generation != self._generation:
+            return
+        self._connection = connection
+        self._main.set_context(connection.context)
+        state = self.services.load_state()
+        state.last_context.profile = connection.context.profile
+        state.last_context.region = connection.context.region
+        try:
+            self.services.save_state(state)
+        except OSError as exc:
+            log.warning("cannot save state: %s", exc)
+        self._load(connection, generation)
+
+    # ------------------------------------------------------------------ loading
+
+    @work(thread=True, exclusive=True, group="load")
+    def _load(self, connection: Connection, generation: int) -> None:
+        worker = get_current_worker()
+
+        def on_status(type_id: str, status: LoadStatus) -> None:
+            self._ui(self._status_changed, type_id, status, generation)
+
+        try:
+            graph = self.services.load(connection, on_status, lambda: worker.is_cancelled)
+        except LoadCancelledError:
+            return
+        except AuthExpiredError:
+            self._ui(self._session_expired_while_loading, connection, generation)
+        except AppError as exc:
+            self._ui(self._load_failed, str(exc), generation)
+        else:
+            self._ui(self._loaded, graph, generation)
+
+    def _status_changed(self, type_id: str, status: LoadStatus, generation: int) -> None:
+        if generation == self._generation:
+            self._main.update_status(type_id, status)
+
+    def _loaded(self, graph: ResourceGraph, generation: int) -> None:
+        if generation == self._generation:
+            self._main.set_graph(graph)
+
+    def _load_failed(self, message: str, generation: int) -> None:
+        if generation != self._generation:
+            return
+        log.warning("load failed: %s", message)
+        self._main.end_load()
+        self.notify(message, title=t("error.load"), severity="error", timeout=10, markup=False)
+
+    def _session_expired_while_loading(self, connection: Connection, generation: int) -> None:
+        if generation != self._generation:
+            return
+        self._main.end_load()
+        try:
+            profile = self.services.find_profile(connection.context.profile)
+        except AppError as exc:
+            self._connect_failed(str(exc), generation)
+            return
+        self._offer_login(profile, connection.context.region)
+
+    def action_refresh(self) -> None:
+        """Reload the current context. The old graph stays visible until done (RES-08)."""
+        if self._connection is None:
+            return
+        self._main.begin_load()
+        self._load(self._connection, self._generation)
+
+    # ------------------------------------------------------------------ login
+
+    def _offer_login(self, profile: ProfileInfo, region: str) -> None:
+        """The session has expired: offer to run the login command (CTX-06)."""
+        self._main.end_load()
+        command = self.services.login_command(profile)
+        if command is None:
+            self.notify(
+                t("auth.expired_manual", profile=profile.name),
+                title=t("auth.expired"),
+                severity="error",
+                timeout=15,
+                markup=False,
+            )
+            return
+
+        def answered(yes: bool | None) -> None:
+            if yes:
+                self._login(profile, region, command)
+            else:
+                self.notify(t("auth.not_logged_in"), severity="warning", markup=False)
+
+        message = t("auth.expired_confirm", command=shlex.join(command.argv))
+        self.push_screen(ConfirmScreen(message), answered)
+
+    def _login(self, profile: ProfileInfo, region: str, command: LoginCommand) -> None:
+        try:
+            with self.suspend():
+                code = self.services.run_login(command)
+        except SuspendNotSupported:
+            code = self.services.run_login(command)
+        if code == 0:
+            self.open_context(profile.name, region)
+        else:
+            self.notify(
+                t("auth.login_failed", code=code), severity="error", timeout=10, markup=False
+            )
+
+    # ------------------------------------------------------------------ pickers
+
+    def action_pick_context(self) -> None:
+        """Choose a profile, then a region (CTX-01, CTX-02)."""
+        profiles = self.services.list_profiles()
+        if not profiles:
+            self.notify(t("context.no_profiles"), severity="error", timeout=15, markup=False)
+            return
+        by_name = {profile.name: profile for profile in profiles}
+
+        def chosen(name: str | None) -> None:
+            if name is not None:
+                self._choose_region(by_name[name])
+
+        items = [PickerItem(profile.name, self._profile_label(profile)) for profile in profiles]
+        self.push_screen(PickerScreen(t("picker.profile"), items), chosen)
+
+    def _profile_label(self, profile: ProfileInfo) -> str:
+        account = profile.account_id
+        if account:
+            name = self.services.settings.account_name(account)
+            account = f"{account} ({name})" if name else account
+        session = f"[{profile.sso_session}]" if profile.sso_session else None
+        parts = [profile.name, account, profile.role_name, profile.region, session]
+        return "  ".join(part for part in parts if part)
+
+    def _choose_region(self, profile: ProfileInfo) -> None:
+        self._main.end_load()
+        self._list_regions(profile)
+
+    @work(thread=True, exclusive=True, group="regions")
+    def _list_regions(self, profile: ProfileInfo) -> None:
+        regions = self.services.list_regions(profile)
+        self._ui(self._show_region_picker, profile, regions)
+
+    def _show_region_picker(self, profile: ProfileInfo, regions: list[str]) -> None:
+        def chosen(region: str | None) -> None:
+            if region is not None:
+                self.open_context(profile.name, region)
+
+        items = [PickerItem(region, region) for region in regions]
+        title = t("picker.region", profile=profile.name)
+        self.push_screen(PickerScreen(title, items), chosen)
+
+    # ------------------------------------------------------------------ help
+
+    def action_help(self) -> None:
+        bindings = [
+            *described(MainScreen.BINDINGS),
+            *described(ResourceTable.BINDINGS),
+            *described(self.BINDINGS),
+        ]
+        entries = [(key_label(binding), t(binding.description)) for binding in bindings]
+        self.push_screen(HelpScreen(entries))

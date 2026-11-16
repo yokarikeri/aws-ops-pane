@@ -1,10 +1,19 @@
 """Command line entry point (docs/specs/07-config.md §3.4)."""
 
 import argparse
+import logging
+import os
 import sys
 from collections.abc import Sequence
+from logging.handlers import RotatingFileHandler
 
 from aws_ops_pane import __version__
+from aws_ops_pane.config import paths
+from aws_ops_pane.config.settings import load_settings
+from aws_ops_pane.config.startup import CliArgs, resolve_startup
+from aws_ops_pane.config.state import load_state
+from aws_ops_pane.core import i18n, timefmt
+from aws_ops_pane.core.errors import ConfigError
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -23,8 +32,55 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def parse_args(argv: Sequence[str] | None) -> CliArgs:
+    namespace = build_parser().parse_args(argv)
+    return CliArgs(
+        profile=namespace.profile,
+        region=namespace.region,
+        read_only=namespace.read_only,
+        config=namespace.config,
+        audit_dir=namespace.audit_dir,
+        lang=namespace.lang,
+        tz=namespace.tz,
+    )
+
+
+def setup_logging() -> None:
+    """Log to a rotating file; stdout belongs to the TUI.
+
+    botocore is kept at WARNING: its debug output can contain request details (CTX-10).
+    """
+    path = paths.log_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handler = RotatingFileHandler(path, maxBytes=1_000_000, backupCount=3, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    root = logging.getLogger()
+    root.handlers = [handler]
+    root.setLevel(logging.INFO)
+    for noisy in ("botocore", "boto3", "urllib3"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    build_parser().parse_args(argv)
+    args = parse_args(argv)
+    try:
+        settings = load_settings(paths.config_file(args.config))
+        startup = resolve_startup(args, os.environ, load_state(paths.state_file()), settings)
+    except ConfigError as exc:
+        print(f"aws-ops-pane: configuration error\n{exc}", file=sys.stderr)
+        return 2
+    setup_logging()
+    i18n.set_language(startup.language)
+    timefmt.set_timezone(startup.timezone)
+    timefmt.set_datetime_format(settings.ui.datetime_format)
+
+    # Imported late so that --version and config errors do not pay for boto3 and Textual.
+    from aws_ops_pane import resources  # noqa: F401  (registers the adapters)
+    from aws_ops_pane.core.registry import registry
+    from aws_ops_pane.tui.app import OpsPaneApp
+    from aws_ops_pane.tui.services import AwsServices
+
+    OpsPaneApp(AwsServices(settings, registry), startup).run()
     return 0
 
 

@@ -13,3 +13,35 @@
   - DryRun を持つのは EC2 の API だけ (823 操作中 779)。ELBv2 と IAM には無い。
   - `pytest-textual-snapshot` は最新版ではなく 1 つ前の版に解決された。Textual 8 との相性を Phase 02 で確かめる。
 - **反映先**: [開発計画書 §5.2](../../docs/development-plan.md)、[09-dev-environment](../../docs/specs/09-dev-environment.md)、[04-mutation](../../docs/specs/04-mutation.md)
+
+## 2026-11-17 ruff は Markdown 内の Python コードブロックも整形する
+
+- **事象**: `ruff format .` が `docs/specs/*.md` のコードブロックを書き換えた (コメントの位置がずれ、擬似コードが崩れた)。
+- **原因**: 導入している ruff は、Markdown のコードブロックを整形の対象にする。
+- **対応**: `pyproject.toml` の `[tool.ruff]` に `extend-exclude = ["*.md"]` を入れた。
+- **反映先**: [09-dev-environment](../../docs/specs/09-dev-environment.md) の `pyproject.toml`
+
+## 2026-11-17 アダプタの読み込み順を import 文で決めてはいけない
+
+- **事象**: `resources/__init__.py` に import を並べて登録順 (= サイドバーの順) を決めたら、整形で名前順に並べ替えられた。
+- **原因**: ruff の import 整列 (`I`) が順序を変える。
+- **対応**: `ADAPTER_MODULES` のタプルにモジュール名を並べ、`import_module` で順に読み込む形にした。
+- **反映先**: [02-resource-graph §3.2](../../docs/specs/02-resource-graph.md)、[設計書 D14](../../docs/design.md)、`AGENTS.md`
+
+## 2026-11-17 Textual で踏んだ点
+
+- **事象**: (1) 画面クラスに `_context` という属性を作ったら、Textual の基底クラスの同名メソッドと衝突した。(2) `Footer` はキーの説明文をそのまま表示するので、i18n キーを説明に書く方式と合わなかった。(3) アプリ全体のキー (`p`、`q` など) がダイアログを開いている間も効いた。
+- **原因**: Textual の内部名と仕様。
+- **対応**: (1) 属性名を `_aws_context` に変えた。mypy が検出するので、型検査を通していれば気づける。(2) キー案内を自前のウィジェットにした。(3) `App.check_action` で、メイン画面が前面のときだけ有効にした。
+- **反映先**: [03-tui-ux §3.2](../../docs/specs/03-tui-ux.md)、[設計書 D13](../../docs/design.md)
+
+## 2026-11-17 テストの書き方で分かったこと
+
+- **事象**: 権限不足の経路を moto と一緒に検証する方法、スレッドワーカーを使う画面のテストの待ち方で試行錯誤した。
+- **原因**: —
+- **対応**:
+  - 権限不足は、`BaseClient._make_api_call` を差し替え、特定の操作だけ `ClientError` を送出して残りは元の実装 (moto) に流すと、他の種別が取得できることまで一度に確かめられる。
+  - 画面のテストでは、`app.workers.wait_for_complete()` と `pilot.pause()` を数回繰り返してから検証する (`tests/tui/test_app.py` の `settle`)。ワーカーの完了後に UI 更新が続くため、1 回では足りないことがある。
+  - `tests/conftest.py` が `AWS_DEFAULT_REGION` を設定している。起動時のリージョン解決を検証するテストでは、この値が入ることを前提にする。
+  - 開発中の画面は、Pilot で操作した後に画面の文字を標準出力へ書き出すと、端末なしで見た目を確かめられる。
+- **反映先**: なし (このファイルを参照)

@@ -57,25 +57,30 @@ class Ref:
 ```python
 class ResourceAdapter(ABC):
     type_id: ClassVar[str]
-    service: ClassVar[str]  # boto3 のサービス名
-    scope: ClassVar[Scope] = Scope.REGIONAL  # REGIONAL | GLOBAL
-    category: ClassVar[str]  # サイドバーの分類 (i18n キー)
-    depends_on: ClassVar[tuple[str, ...]] = ()  # 先に取得が必要な type_id
+    service: ClassVar[str]                       # boto3 のサービス名
+    title: ClassVar[str]                         # 種別の表示名 (i18n キー)
+    category: ClassVar[str]                      # サイドバーの分類 (i18n キー)
+    scope: ClassVar[Scope] = Scope.REGIONAL      # REGIONAL | GLOBAL
+    depends_on: ClassVar[tuple[str, ...]] = ()   # 先に取得が必要な type_id
     columns: ClassVar[tuple[ColumnDef, ...]]
     relations: ClassVar[tuple[RelationDef, ...]] = ()
-    volatile_paths: ClassVar[tuple[str, ...]] = ()  # 正規化で除く項目
-    set_like_paths: ClassVar[tuple[str, ...]] = ()  # 正規化で並べ替えるリスト
-    mutator: ClassVar[type[Mutator] | None] = None
 
     @abstractmethod
     def fetch(self, ctx: FetchContext) -> Iterable[Resource]: ...
-    def fetch_ids(self, ctx: FetchContext, ids: Sequence[str]) -> Iterable[Resource]: ...
-    def enrich(self, ctx: FetchContext, res: Resource) -> dict[str, Any]: ...  # 既定は空
-    def detail_fields(self, res: Resource) -> Sequence[FieldDef]: ...  # 既定は列定義から生成
+    def detail_fields(self, res: Resource) -> Sequence[ColumnDef]: ...   # 既定は全列
 ```
 
-- `FetchContext` は `ClientFactory`、`AwsContext`、それまでに取得済みのリソース (`loaded(type_id)`) を持つ。
-- `fetch_ids()` は変更の前後と部分更新 (RES-10) で使う。既定の実装は `fetch()` の結果を絞り込むだけなので、変更に対応する種別では API のフィルタを使う実装に置き換える。
+後のフェーズで次を足す。
+
+| 追加するもの | 用途 | フェーズ |
+| --- | --- | --- |
+| `enrich(ctx, res) -> dict` | 詳細の遅延取得 (RES-09) | 02 |
+| `fetch_ids(ctx, ids)` | 変更の前後と部分更新 (RES-10) | 03 |
+| `volatile_paths` / `set_like_paths` | 正規化 JSON の規則 (RES-11) | 03 |
+| `mutator` | 変更定義 ([04-mutation.md](04-mutation.md)) | 03 |
+
+- `FetchContext` は `core` に置くプロトコルで、`client(service)`、`region`、`account_id`、それまでに取得済みのリソース (`loaded(type_id)`) を持つ。実体は `aws` 層にある。
+- `fetch_ids()` の既定の実装は `fetch()` の結果を絞り込むだけにし、変更に対応する種別では API のフィルタを使う実装に置き換える。
 - `Mutator` の基底クラスと `Plan` / `Operation` は `core.mutator` に置く ([04-mutation.md](04-mutation.md))。`resources` は `core` だけを見ればよい。
 
 登録:
@@ -87,7 +92,7 @@ class InstanceAdapter(ResourceAdapter):
     ...
 ```
 
-`resources/__init__.py` がアダプタのモジュールを明示的に import する。実行時の自動探索はしない (何が載るかをコードで追えるようにする)。
+`resources/__init__.py` の `ADAPTER_MODULES` にモジュール名を並べ、その順に読み込む。実行時の自動探索はしない (何が載るかをコードで追えるようにする)。並び順がサイドバーの順になる。import 文を並べる方式は、整形ツールが順序を並べ替えるため使わない。
 
 ### 3.3 列の定義
 
@@ -129,14 +134,19 @@ RelationDef(
 ```python
 class ResourceGraph:
     def get(self, key: ResourceKey) -> Resource | None
-    def list(self, type_id: str) -> Sequence[Resource]
+    def resources(self, type_id: str) -> Sequence[Resource]
     def refs(self, key: ResourceKey) -> Mapping[str, Sequence[Ref]]   # 順方向と逆方向をまとめて返す
     def status(self, type_id: str) -> LoadStatus
-    def upsert(self, resources: Iterable[Resource]) -> None           # RES-10
-    def remove(self, keys: Iterable[ResourceKey]) -> None
+    def display_name(self, key: ResourceKey) -> str                   # 名前、無ければ ID
+    # 組み立て用 (取得ワーカーが使う)
+    def add(self, type_id: str, resources: Iterable[Resource]) -> None
+    def set_status(self, type_id: str, status: LoadStatus) -> None
+    def link(self, relations_for: Callable[[str], Sequence[RelationDef]]) -> None
 ```
 
-内部は 3 つの索引を持つ: 種別 → キー → リソース、キー → 順方向の `Ref`、キー → 逆方向の `Ref`。リンクは全段階の取得後に 1 回行う。`upsert` / `remove` は対象のリンクだけを組み直す。
+内部は 3 つの索引を持つ: 種別 → ID → リソース、キー → 順方向の `Ref`、キー → 逆方向の `Ref`。リンクは全段階の取得後に 1 回行う。参照先の種別が未登録、または実体が無い場合、`Ref.resolved` を偽にして保持する (RES-05)。
+
+変更後の部分更新 (`upsert` / `remove`、RES-10) は Phase 03 で足す。対象のリンクだけを組み直す。
 
 `LoadStatus` は `state` (`pending` / `loading` / `ok` / `denied` / `error`)、`message`、`count`、`fetched_at` を持つ。
 

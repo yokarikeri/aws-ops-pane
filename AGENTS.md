@@ -26,6 +26,8 @@
 | 起動 | `mise run run -- --profile <name>` |
 | Textual 開発モード | `mise run dev` と `mise run console` |
 
+コミット前フック (`.githooks/pre-commit`) が `mise run check` を実行する。`mise run setup` で有効になる。
+
 依存の追加は `uv add <pkg>` / `uv add --dev <pkg>`。`pyproject.toml` を手で編集した場合は `uv lock` を実行する。
 
 ## アーキテクチャ上の必須ルール
@@ -34,7 +36,7 @@
 
 | パッケージ | 役割 | import してよいもの |
 | --- | --- | --- |
-| `core` | モデル、グラフ、レジストリ、正規化、i18n、時刻整形 | 標準ライブラリ、`pydantic`、`jmespath` |
+| `core` | モデル、グラフ、レジストリ、正規化、i18n、時刻整形 | 標準ライブラリ、`pydantic`、`jmespath`、`locales` (カタログの読み込み) |
 | `config` | 設定ファイル・状態ファイル・パス | `core` |
 | `aws` | セッション、クライアント、認証、並列取得 | `core`、`config`、`boto3` / `botocore` |
 | `resources` | リソース種別ごとのアダプタとミューテータ | `core`、`aws` |
@@ -43,7 +45,7 @@
 | `mutation` | 変更ドキュメント、検証ゲート、計画、実行 | `core`、`config`、`aws`、`audit`、`ruamel.yaml` |
 | `tui` | 画面、ウィジェット、ナビゲーション | 上記すべて、`textual` |
 
-- `textual` を import してよいのは `tui` だけ。`boto3` / `botocore` は `aws`・`resources`・`mutation` だけ。
+- `textual` と `rich` を import してよいのは `tui` だけ。`boto3` / `botocore` は `aws`・`resources`・`mutation` だけ。
 - AWS API の呼び出しは同期 (boto3)。UI スレッドから直接呼ばず、Textual のスレッドワーカー経由にする。
 - 画面に出す文言はすべて `t("key")` で引く。文字列リテラルを UI に直書きしない。キーを足したら `locales/` の全言語に足す。
 - 時刻は内部では常に UTC の aware `datetime`。表示直前に `core.timefmt` で変換する。
@@ -52,7 +54,7 @@
 
 1. [docs/specs/08-resource-catalog.md](docs/specs/08-resource-catalog.md) に行を足す (API、ID、列、リレーション、変更可否)。
 2. `resources/<service>/<type>.py` に `ResourceAdapter` を実装し `@register` を付ける。列とリレーションは宣言で書く。
-3. `resources/__init__.py` の読み込み一覧に追加する。
+3. `resources/__init__.py` の `ADAPTER_MODULES` に追加する (並び順がサイドバーの順になる)。
 4. `locales/*.json` に列名などのキーを足す。
 5. moto を使ったアダプタテストを `tests/resources/` に足す (取得、リレーション、正規化)。
 
@@ -80,7 +82,7 @@
 
 - 純粋ロジック (`core`、`mutation`、`audit`) は単体テストで広く覆う。
 - アダプタは moto、エラー経路 (権限不足、DryRun 応答、スロットリング) は `Stubber` で検証する。
-- 画面は Textual の `App.run_test()` (Pilot) で操作を検証する。
+- 画面は Textual の `App.run_test()` (Pilot) で操作を検証する。AWS には接続せず、`tests/tui/fakes.py` の `FakeServices` を渡す。
 - テスト名か docstring に対応する要件 ID を書く (例: `test_filter_and_tokens  # TUI-04`)。
 
 詳細は [docs/specs/09-dev-environment.md](docs/specs/09-dev-environment.md)。

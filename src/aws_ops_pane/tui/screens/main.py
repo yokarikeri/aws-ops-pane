@@ -1,0 +1,365 @@
+"""The main screen: sidebar, table, filter, breadcrumb (docs/specs/03-tui-ux.md)."""
+
+from collections.abc import Sequence
+from dataclasses import replace
+from datetime import datetime
+from typing import ClassVar
+
+from textual import events
+from textual.app import ComposeResult
+from textual.binding import Binding, BindingType
+from textual.containers import Horizontal, Vertical
+from textual.screen import Screen
+from textual.widgets import DataTable, Input, OptionList, Static
+
+from aws_ops_pane.aws.context import AwsContext
+from aws_ops_pane.core.graph import LoadState, LoadStatus, ResourceGraph
+from aws_ops_pane.core.i18n import t
+from aws_ops_pane.core.model import ResourceKey
+from aws_ops_pane.core.registry import AdapterRegistry
+from aws_ops_pane.core.view import ViewDef
+from aws_ops_pane.tui.nav import NavStack, RelatedFilter, ViewState
+from aws_ops_pane.tui.rows import build_rows, filter_rows, sort_rows, visible_columns
+from aws_ops_pane.tui.screens.detail import DetailScreen, JumpRequest
+from aws_ops_pane.tui.screens.dialogs import PickerItem, PickerScreen
+from aws_ops_pane.tui.widgets.bars import ContextBar, KeyHints
+from aws_ops_pane.tui.widgets.resource_table import ResourceTable
+from aws_ops_pane.tui.widgets.sidebar import Sidebar
+
+BREADCRUMB_SEPARATOR = " \u203a "
+_SIDEBAR_WIDTH = 26
+_JUMP_SEPARATOR = "|"
+
+
+class MainScreen(Screen[None]):
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("slash", "filter", "action.filter", key_display="/"),
+        Binding("enter", "detail", "action.detail", key_display="Enter"),
+        Binding("r", "related", "action.related"),
+        Binding("escape", "back", "action.back", key_display="Esc"),
+        Binding("tab", "app.focus_next", "action.focus_next", key_display="Tab", show=False),
+    ]
+
+    def __init__(
+        self,
+        views: Sequence[ViewDef],
+        registry: AdapterRegistry,
+        extra_bindings: Sequence[BindingType] = (),
+    ) -> None:
+        super().__init__()
+        self._views = {view.id: view for view in views}
+        self._registry = registry
+        self._extra_bindings = list(extra_bindings)
+        self._nav = NavStack()
+        self._graph: ResourceGraph | None = None
+        self._aws_context: AwsContext | None = None
+        self._status: dict[str, LoadStatus] = {}
+        self._loading = False
+
+    # ------------------------------------------------------------------ layout
+
+    def compose(self) -> ComposeResult:
+        yield ContextBar(id="context-bar")
+        with Horizontal(id="body"):
+            yield Sidebar(id="sidebar")
+            with Vertical(id="content"):
+                with Horizontal(id="summary"):
+                    yield Static("", id="breadcrumb", markup=False)
+                    yield Static("", id="count", markup=False)
+                yield Input(placeholder=t("filter.placeholder"), id="filter-input")
+                yield ResourceTable(id="table")
+                yield Static("", id="table-message", markup=False)
+        yield KeyHints(id="key-hints")
+
+    def on_mount(self) -> None:
+        self.query_one(Sidebar).set_views(list(self._views.values()))
+        self.query_one(KeyHints).show([*self.BINDINGS, *self._extra_bindings])
+        self.query_one(ResourceTable).focus()
+        self._render_view()
+
+    def on_resize(self, _event: events.Resize) -> None:
+        self.call_after_refresh(self._render_view)
+
+    # ------------------------------------------------------------------ state from the app
+
+    @property
+    def nav(self) -> NavStack:
+        return self._nav
+
+    @property
+    def graph(self) -> ResourceGraph | None:
+        return self._graph
+
+    def set_context(self, context: AwsContext | None) -> None:
+        self._aws_context = context
+        self._update_context_bar()
+
+    def clear_graph(self) -> None:
+        """Forget everything about the previous context (CTX-08)."""
+        self._graph = None
+        self._nav.clear()
+        self._status = {}
+        self._loading = False
+        self.query_one(Sidebar).reset_status()
+        self.query_one(Input).value = ""
+        self._render_view()
+
+    def begin_load(self) -> None:
+        self._loading = True
+        self._update_context_bar()
+        self._render_view()
+
+    def end_load(self) -> None:
+        self._loading = False
+        self._update_context_bar()
+        self._render_view()
+
+    def update_status(self, type_id: str, status: LoadStatus) -> None:
+        self._status[type_id] = status
+        self.query_one(Sidebar).set_status(type_id, status)
+
+    def set_graph(self, graph: ResourceGraph) -> None:
+        """Swap in a complete graph, keeping view, filter, sort and cursor (RES-08)."""
+        self._graph = graph
+        self._loading = False
+        for view in self._views.values():
+            self.update_status(view.row_type, graph.status(view.row_type))
+        if self._nav.current is None and self._views:
+            first = next(iter(self._views.values()))
+            self._nav.reset(ViewState(first.id, sort=first.default_sort))
+        self._update_context_bar()
+        self._sync_sidebar()
+        self._render_view()
+
+    # ------------------------------------------------------------------ rendering
+
+    def _fetched_at(self) -> datetime | None:
+        times = [s.fetched_at for s in self._status.values() if s.fetched_at is not None]
+        return max(times) if times else None
+
+    def _update_context_bar(self) -> None:
+        self.query_one(ContextBar).show(
+            self._aws_context, loading=self._loading, fetched_at=self._fetched_at()
+        )
+
+    def _available_width(self) -> int:
+        width = self.query_one(ResourceTable).size.width
+        return width if width > 0 else max(self.app.size.width - _SIDEBAR_WIDTH, 20)
+
+    def _breadcrumb(self) -> str:
+        parts: list[str] = []
+        for state in self._nav.states():
+            if state.related is None:
+                parts.append(t(self._views[state.view_id].title))
+            else:
+                parts += [state.related.origin_label, t(f"rel.{state.related.relation}")]
+        return BREADCRUMB_SEPARATOR.join(parts)
+
+    def _render_view(self) -> None:
+        table = self.query_one(ResourceTable)
+        state = self._nav.current
+        self.query_one("#breadcrumb", Static).update(self._breadcrumb())
+        filter_input = self.query_one(Input)
+        filter_input.set_class(
+            filter_input.has_focus or bool(state and state.filter_text), "active"
+        )
+        if state is None:
+            table.clear(columns=True)
+            self.query_one("#count", Static).update("")
+            self._show_message(t("status.loading") if self._loading else t("context.none"))
+            return
+
+        view = self._views[state.view_id]
+        status = self._status.get(view.row_type, LoadStatus())
+        shown = total = 0
+        if self._graph is None:
+            table.clear(columns=True)
+        else:
+            columns = visible_columns(view)
+            only = state.related.keys if state.related is not None else None
+            all_rows = build_rows(view, self._graph, columns, only)
+            rows = sort_rows(filter_rows(all_rows, state.filter_text), columns, state.sort)
+            table.show(columns, rows, state.sort, self._available_width(), state.cursor)
+            shown, total = len(rows), len(all_rows)
+        self.query_one("#count", Static).update(f"{shown} / {total}")
+
+        if status.state in (LoadState.DENIED, LoadState.ERROR):
+            self._show_message(status.message)
+        elif self._graph is None:
+            self._show_message(t("status.loading"))
+        elif shown == 0:
+            self._show_message(t("table.no_match") if state.filter_text else t("table.empty"))
+        else:
+            self._show_message("")
+
+    def _show_message(self, text: str) -> None:
+        message = self.query_one("#table-message", Static)
+        message.update(text)
+        message.set_class(bool(text), "visible")
+
+    def _sync_sidebar(self) -> None:
+        state = self._nav.current
+        if state is None:
+            return
+        sidebar = self.query_one(Sidebar)
+        sidebar.highlighted = sidebar.get_option_index(state.view_id)
+
+    def _sync_filter_input(self) -> None:
+        state = self._nav.current
+        self.query_one(Input).value = state.filter_text if state is not None else ""
+
+    def _after_navigation(self) -> None:
+        self._sync_filter_input()
+        self._sync_sidebar()
+        self._render_view()
+        self.query_one(ResourceTable).focus()
+
+    # ------------------------------------------------------------------ events
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        view_id = event.option.id
+        if view_id is None or view_id not in self._views:
+            return
+        event.stop()
+        self.select_view(view_id)
+
+    def select_view(self, view_id: str) -> None:
+        view = self._views[view_id]
+        self._nav.reset(ViewState(view.id, sort=view.default_sort))
+        self._after_navigation()
+
+    def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
+        state = self._nav.current
+        key = self.query_one(ResourceTable).current_key
+        if state is not None and key is not None and state.cursor != key:
+            self._nav.replace_current(replace(state, cursor=key))
+
+    def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
+        event.stop()
+        self.action_detail()
+
+    def on_data_table_header_selected(self, event: DataTable.HeaderSelected) -> None:
+        """Clicking a header sorts by it; clicking again reverses (TUI-02)."""
+        state = self._nav.current
+        key = event.column_key.value
+        if state is None or key is None:
+            return
+        ascending_now = state.sort is not None and state.sort == (key, "asc")
+        self._nav.replace_current(replace(state, sort=(key, "desc" if ascending_now else "asc")))
+        self._render_view()
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        state = self._nav.current
+        if state is None or event.value == state.filter_text:
+            return
+        self._nav.replace_current(replace(state, filter_text=event.value))
+        self._render_view()
+
+    def on_input_submitted(self, _event: Input.Submitted) -> None:
+        self.query_one(ResourceTable).focus()
+        self._render_view()
+
+    # ------------------------------------------------------------------ actions
+
+    def action_filter(self) -> None:
+        if self._nav.current is None:
+            return
+        filter_input = self.query_one(Input)
+        filter_input.add_class("active")
+        filter_input.focus()
+
+    def action_back(self) -> None:
+        """Esc: leave the filter first, then go back one step (TUI-07)."""
+        state = self._nav.current
+        filter_input = self.query_one(Input)
+        if state is not None and (filter_input.has_focus or state.filter_text):
+            self._nav.replace_current(replace(state, filter_text=""))
+            filter_input.value = ""
+            self.query_one(ResourceTable).focus()
+            self._render_view()
+            return
+        if self._nav.pop() is not None:
+            self._after_navigation()
+
+    def action_detail(self) -> None:
+        key = self.query_one(ResourceTable).current_key
+        if key is None or self._graph is None:
+            return
+        res = self._graph.get(key)
+        adapter = self._registry.get(key.type_id)
+        if res is None or adapter is None:
+            return
+        jumpable = frozenset(view.row_type for view in self._views.values())
+        screen = DetailScreen(res, adapter.detail_fields(res), self._graph, jumpable)
+        self.app.push_screen(screen, self._on_detail_closed)
+
+    def _on_detail_closed(self, request: JumpRequest | None) -> None:
+        if request is not None:
+            self.jump(request)
+
+    def action_related(self) -> None:
+        key = self.query_one(ResourceTable).current_key
+        if key is None or self._graph is None:
+            return
+        items = self._related_items(key)
+        if not items:
+            self.app.notify(t("related.none"))
+            return
+        title = t("related.title", name=self._graph.display_name(key))
+
+        def chosen(item_id: str | None) -> None:
+            if item_id is not None:
+                relation, type_id = item_id.split(_JUMP_SEPARATOR, 1)
+                self.jump(JumpRequest(key, relation, type_id))
+
+        self.app.push_screen(PickerScreen(title, items), chosen)
+
+    def _related_items(self, key: ResourceKey) -> list[PickerItem]:
+        assert self._graph is not None
+        items: list[PickerItem] = []
+        for relation, refs in sorted(self._graph.refs(key).items()):
+            for type_id in dict.fromkeys(ref.key.type_id for ref in refs):
+                members = [ref for ref in refs if ref.key.type_id == type_id]
+                resolved = [ref for ref in members if ref.resolved]
+                names = ", ".join(self._graph.display_name(ref.key) for ref in members)
+                label = f"{t(f'rel.{relation}')} ({len(members)})  {names}"
+                jumpable = bool(resolved) and self._view_for(type_id) is not None
+                if not jumpable:
+                    label += f"  {t('related.unresolved')}"
+                items.append(
+                    PickerItem(
+                        id=f"{relation}{_JUMP_SEPARATOR}{type_id}",
+                        label=label,
+                        search=relation,
+                        disabled=not jumpable,
+                    )
+                )
+        return items
+
+    def _view_for(self, type_id: str) -> ViewDef | None:
+        return self._views.get(type_id)
+
+    def jump(self, request: JumpRequest) -> None:
+        """Open the related resources, remembering where we came from (TUI-06, TUI-07)."""
+        if self._graph is None:
+            return
+        view = self._view_for(request.type_id)
+        keys = frozenset(
+            ref.key
+            for ref in self._graph.refs(request.origin).get(request.relation, ())
+            if ref.resolved and ref.key.type_id == request.type_id
+        )
+        if view is None or not keys:
+            self.app.notify(t("related.none"))
+            return
+        related = RelatedFilter(
+            origin=request.origin,
+            origin_label=self._graph.display_name(request.origin),
+            relation=request.relation,
+            keys=keys,
+        )
+        focus = request.focus if request.focus in keys else None
+        if focus is None and len(keys) == 1:
+            focus = next(iter(keys))
+        self._nav.push(ViewState(view.id, related=related, sort=view.default_sort, cursor=focus))
+        self._after_navigation()

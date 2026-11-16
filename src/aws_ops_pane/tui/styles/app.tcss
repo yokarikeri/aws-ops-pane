@@ -1,0 +1,133 @@
+/* Layout of aws-ops-pane (docs/specs/03-tui-ux.md §3.1). */
+
+#context-bar {
+    height: 1;
+    padding: 0 1;
+    background: $primary;
+    color: $text;
+    text-style: bold;
+}
+
+#body {
+    height: 1fr;
+}
+
+#sidebar {
+    width: 26;
+    height: 100%;
+    border: none;
+    border-right: solid $panel-lighten-2;
+    background: $surface;
+    scrollbar-size-vertical: 1;
+}
+
+#content {
+    width: 1fr;
+    height: 100%;
+}
+
+#summary {
+    height: 1;
+}
+
+#breadcrumb {
+    width: 1fr;
+    padding: 0 1;
+    text-style: bold;
+}
+
+#count {
+    width: auto;
+    padding: 0 1;
+    color: $text-muted;
+}
+
+#filter-input {
+    display: none;
+    height: 1;
+    border: none;
+    padding: 0 1;
+    background: $boost;
+}
+
+#filter-input.active {
+    display: block;
+}
+
+#table {
+    height: 1fr;
+}
+
+#table-message {
+    display: none;
+    height: auto;
+    padding: 1 2;
+    color: $text-muted;
+}
+
+#table-message.visible {
+    display: block;
+}
+
+#key-hints {
+    dock: bottom;
+    height: 1;
+    padding: 0 1;
+    background: $panel;
+    color: $text-muted;
+}
+
+/* Detail screen */
+
+#detail-title {
+    height: 1;
+    padding: 0 1;
+    background: $primary;
+    color: $text;
+    text-style: bold;
+}
+
+#detail-tabs {
+    height: 1fr;
+}
+
+#detail-overview, #detail-json {
+    padding: 1 2;
+}
+
+#detail-related {
+    height: 1fr;
+    border: none;
+}
+
+/* Dialogs */
+
+PickerScreen, ConfirmScreen, HelpScreen {
+    align: center middle;
+}
+
+.dialog {
+    width: 80%;
+    max-width: 100;
+    height: auto;
+    max-height: 80%;
+    padding: 1 2;
+    border: round $primary;
+    background: $surface;
+}
+
+.dialog-title {
+    text-style: bold;
+    margin-bottom: 1;
+}
+
+.dialog-hint {
+    margin-top: 1;
+    color: $text-muted;
+}
+
+#picker-list {
+    height: auto;
+    max-height: 20;
+    border: none;
+}

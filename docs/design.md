@@ -75,10 +75,11 @@ src/aws_ops_pane/
     paths.py             # XDG パス
     settings.py          # config.toml のモデル
     state.py             # state.json の読み書き
+    startup.py           # 起動時の値の優先順位
   aws/
-    context.py           # AwsContext、プロファイル列挙
+    context.py           # AwsContext、プロファイル列挙、ログインコマンド、身元確認、リージョン一覧
     clients.py           # ClientFactory
-    auth.py              # トークン失効の検知、ログインコマンドの決定
+    errors.py            # botocore の例外をアプリの型へ写像
     fetcher.py           # 段階的な並列取得
   resources/
     __init__.py          # アダプタモジュールの読み込み一覧
@@ -94,12 +95,15 @@ src/aws_ops_pane/
     gitrepo.py           # git コマンドの薄いラッパ
     recorder.py          # begin() / complete() の 2 段階記録
   tui/
-    app.py
-    screens/             # main, detail, context_picker, column_picker, plan_review, history, help
-    widgets/             # resource_table, sidebar, breadcrumb, filter_bar, context_bar
+    app.py               # コンテキスト切り替え、ログイン、取得の進行
+    services.py          # 画面が使う外部依存の入口 (テストで差し替える)
+    screens/             # main, detail, dialogs (絞り込み付き選択・確認・ヘルプ)。後に plan_review, history
+    widgets/             # resource_table, sidebar, bars (コンテキスト表示とキー案内)
     nav.py               # ナビゲーションスタック
-    clipboard.py  markdown.py  widths.py
-    styles/*.tcss
+    rows.py              # 行の生成、絞り込み、並べ替え
+    widths.py            # 列幅の割り当てと省略
+    clipboard.py  markdown.py   # Phase 02
+    styles/app.tcss
   locales/
     en.json  ja.json
 tests/
@@ -121,7 +125,7 @@ mutation -> aws
 
 | 外部ライブラリ | 使ってよいパッケージ |
 | --- | --- |
-| `textual` | `tui` |
+| `textual`、`rich` | `tui` |
 | `boto3` / `botocore` | `aws`、`resources`、`mutation` |
 | `ruamel.yaml` | `mutation` |
 | `pydantic`、`jmespath` | すべて |
@@ -287,3 +291,6 @@ tui  : 種別ごとの状態 (取得中 / 完了 / 権限不足 / エラー) を
 | D9 | 依存方向の検査は自前のテストで行う | import-linter の導入 | 依存を増やさない。規則が単純なので AST で足りる |
 | D10 | ruff は mise だけで管理する | 開発依存にも入れる | エディタ・タスク・CI でバージョンをそろえる |
 | D11 | 認証は botocore に任せ、ログインだけ外部コマンドを呼ぶ | 自前で OIDC デバイスフローを実装 | AWS CLI と完全に同じ挙動とキャッシュを使える |
+| D12 | 画面が使う外部依存を `tui.services.Services` にまとめ、アプリ生成時に渡す | 画面から `aws` 層を直接呼ぶ | 画面のテストを AWS なしで書ける。偽の実装に差し替えるだけで全フローを検証できる |
+| D13 | キー案内は自前のウィジェットで描く | Textual 標準の `Footer` | `Footer` は説明文をそのまま出すため、実行中の言語切り替えに追従できない |
+| D14 | アダプタの読み込み順は `ADAPTER_MODULES` の明示リストで決める | import 文の並び | 整形ツールが import を並べ替えると、サイドバーの順序が変わってしまう |

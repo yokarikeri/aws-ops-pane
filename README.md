@@ -2,7 +2,7 @@
 
 TUI 版の簡易 AWS マネジメントコンソール。ペイン表示で日々の運用 (Ops) を完結させることを狙う。
 
-> **状態: 計画・設計段階。** まだ実装はない。着手順は [tasks/phase-01/todo.md](tasks/phase-01/todo.md) を参照。
+> **状態: Phase 01 (基盤と閲覧 MVP) を実装済み。** VPC・サブネット・ルートテーブルを閲覧できる。変更と記録の機能はまだ無い。進み具合は [tasks/README.md](tasks/README.md)。
 
 ## 何をするツールか
 
@@ -31,12 +31,28 @@ TUI 版の簡易 AWS マネジメントコンソール。ペイン表示で日�
 
 ```sh
 mise install        # aws-cli / python / uv / ruff を導入
-mise run setup      # Python 依存を導入 (pyproject.toml 作成後)
+mise run setup      # Python 依存を導入し、コミット前フックを有効にする
 mise run check      # lint + typecheck + test
-mise run run        # TUI を起動
+mise run run        # TUI を起動 (プロファイルの選択画面が開く)
+mise run run -- --profile <name> --region ap-northeast-1
 ```
 
 タスク一覧は `mise tasks`、定義は [mise.toml](mise.toml)。
+
+## 使い方 (Phase 01 時点)
+
+| キー | 動作 |
+| --- | --- |
+| `↑` `↓` / `k` `j`、`g` / `G` | 行の移動、先頭 / 末尾 |
+| `Tab` | サイドバーと一覧の間でフォーカスを移す。サイドバーでは `Enter` で種別を選ぶ |
+| `/` | 絞り込み (空白区切りは AND)。`Enter` で一覧へ戻り、`Esc` で解除 |
+| `Enter` | 詳細 (概要 / 関連 / JSON。`1` `2` `3` で切り替え) |
+| `r` | 関連リソースへジャンプ。`Esc` で元の位置へ戻る |
+| `Ctrl+R` | 再取得 |
+| `p` | プロファイルとリージョンの切り替え |
+| `?` / `q` | ヘルプ / 終了 |
+
+SSO のセッションが切れていると、`aws sso login` を実行するかを尋ねる。設定ファイルの例は [docs/examples/config.toml](docs/examples/config.toml)、ログは `~/.local/state/aws-ops-pane/log/` に出る。
 
 ## 安全に関する方針
 

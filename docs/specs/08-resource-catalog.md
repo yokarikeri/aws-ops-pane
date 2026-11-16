@@ -36,7 +36,7 @@
 | 取得 | `ec2:DescribeSubnets` |
 | ID / 名前 | `SubnetId` / Name タグ |
 | 列 | **Name**、**Subnet ID**、**VPC**、**CIDR**、**AZ**、**空き IP 数** (`AvailableIpAddressCount`)、**ルートテーブル**、パブリック IP の自動割り当て (`MapPublicIpOnLaunch`)、AZ ID、State、Tags |
-| リレーション | `vpc` → `ec2.vpc` (`VpcId`)。`route_table` → `ec2.route-table` (関数: 明示的な関連付けがあればそれ、無ければ VPC のメインルートテーブル) |
+| リレーション | `vpc` → `ec2.vpc` (`VpcId`)。`route_table` → `ec2.route-table` (関数: 明示的な関連付けがあればそれ、無ければ VPC のメインルートテーブル。つまり「実際に効いているルートテーブル」) |
 
 #### `ec2.route-table` — ルートテーブル
 
@@ -44,9 +44,8 @@
 | --- | --- |
 | 取得 | `ec2:DescribeRouteTables` |
 | ID / 名前 | `RouteTableId` / Name タグ |
-| 列 | **Name**、**Route Table ID**、**VPC**、**Main** (メインかどうか)、**関連付けサブネット数**、**ルート数**、Owner、Tags |
-| 詳細 | ルートの表 (宛先、ターゲット、状態、作成元) |
-| リレーション | `vpc` → `ec2.vpc`。`subnets` → `ec2.subnet` (`Associations[].SubnetId`)。`route_instances` → `ec2.instance` (`Routes[].InstanceId`)。`route_enis` → `ec2.network-interface` (`Routes[].NetworkInterfaceId`) |
+| 列 | **Name**、**Route Table ID**、**VPC**、**Main** (メインかどうか)、**サブネット数** (このテーブルが効いているサブネットの数)、**ルート数**、ルート (`宛先 -> ターゲット (状態)` の一覧。詳細で 1 行ずつ表示)、Owner、Tags |
+| リレーション | `vpc` → `ec2.vpc`。`route_instances` → `ec2.instance` (`Routes[].InstanceId`)。`route_enis` → `ec2.network-interface` (`Routes[].NetworkInterfaceId`)。サブネットとの関係は、サブネット側の `route_table` の逆方向 (`subnets`) として引く。明示的な関連付けだけでなく、メインルートテーブルが効いているサブネットも含む |
 | 備考 | インターネットゲートウェイ、NAT ゲートウェイなど未対応の種別を指すターゲットは、ID の文字列として表示する |
 
 ### 3.2 ロードバランサー

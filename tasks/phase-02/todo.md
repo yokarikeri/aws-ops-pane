@@ -16,7 +16,7 @@
 ## B. 画面
 
 - [ ] **P2-09 列の選択と並べ替え**。列名を絞り込める選択ダイアログ ([03-tui-ux §3.10](../../docs/specs/03-tui-ux.md)。英語の列名とキーにも一致、`Space` で切り替え、`Enter` で適用、`Esc` で取り消し、`Ctrl+J` / `Ctrl+K` で移動)、状態ファイルへの保存と復元。要件: TUI-09、CFG-04
-- [ ] **P2-10 Markdown コピー**。`tui/markdown.py`、`tui/clipboard.py` (外部コマンドを優先し、無ければ OSC 52)、コピーのメニュー。要件: TUI-10
+- [ ] **P2-10 Markdown コピー**。`tui/markdown.py`、`tui/clipboard.py` (外部コマンドを優先し、無ければ OSC 52)、コピーのメニュー。EC2 リソースの ARN を組み立てる (Phase 01 では `Resource.arn` が空。パーティションは呼び出し元 ARN から得る)。要件: TUI-10
 - [ ] **P2-11 幅への適応**。サイドバーの自動折りたたみと `b`、狭い幅でのコンテキスト表示。要件: TUI-11
 - [ ] **P2-12 コマンドパレット**。種別の切り替え、主要コマンド。要件: TUI-12
 - [ ] **P2-13 スナップショットテストの採否**。`pytest-textual-snapshot` を Textual 8 で試し、採用するなら主要な画面のスナップショットを足す。結果を [03-tui-ux](../../docs/specs/03-tui-ux.md) と [09-dev-environment](../../docs/specs/09-dev-environment.md) に反映する
