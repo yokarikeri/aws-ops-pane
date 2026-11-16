@@ -45,3 +45,10 @@
   - `tests/conftest.py` が `AWS_DEFAULT_REGION` を設定している。起動時のリージョン解決を検証するテストでは、この値が入ることを前提にする。
   - 開発中の画面は、Pilot で操作した後に画面の文字を標準出力へ書き出すと、端末なしで見た目を確かめられる。
 - **反映先**: なし (このファイルを参照)
+
+## 2026-11-17 AWS Emulator の互換性チェック (P1-15)
+
+- **事象**: 読み取り系の 20 項目を `aws-emulator` スキルの手順で確認した。18 項目が WILL WORK、`ec2:DescribeNetworkInterfaces` が WILL NOT WORK (FAILING_TRACE)、`ec2:DescribeImages` の `Owners=self` が WILL NOT WORK (UNVERIFIED)。
+- **原因**: ENI は、操作そのものを主題にしたトレースが最新リリースで mismatch。自己所有 AMI は、それを主題にしたトレースがトレース集に無い。
+- **対応**: 任意の結合テスト層として採用する。対象は WILL WORK の操作に限る。開発機の Emulator (1.0.367) は最新 (1.0.471) より古いので、使う前に更新する (`sudo` が要る)。同じ操作でも呼び出し方 (設定値) が違えば別項目として確認が要る点に注意する。
+- **反映先**: [09-dev-environment §3.6](../../docs/specs/09-dev-environment.md)、Phase 02 の P2-18

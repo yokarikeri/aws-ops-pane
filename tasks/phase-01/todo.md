@@ -70,10 +70,11 @@
 
 ## D. 確認と締め
 
-- [ ] **P1-15 AWS Emulator の互換性確認**
+- [x] **P1-15 AWS Emulator の互換性確認**
   - `aws-emulator` スキルの互換性チェックに従い、Phase 01 - 02 で使う操作を確認する: `ec2:DescribeVpcs`、`DescribeSubnets`、`DescribeRouteTables`、`DescribeSecurityGroups`、`DescribeInstances`、`DescribeNetworkInterfaces`、`DescribeAddresses`、`DescribeImages`、`DescribeVolumes`、`elasticloadbalancing:DescribeLoadBalancers`、`DescribeListeners`、`DescribeRules`、`DescribeTargetGroups`、`DescribeTargetHealth`、`iam:ListRoles`、`ListInstanceProfiles`、`sts:GetCallerIdentity`。
   - 結果に応じて、結合テスト層を採用するか見送るかを決め、[09-dev-environment §3.6](../../docs/specs/09-dev-environment.md) と `lessons.md` を更新する。採用する場合のタスクは Phase 02 の `todo.md` に足す。
   - 要件: DEV-07。前提: なし (他のタスクと並行できる)。
+  - 結果: 任意の結合テスト層として採用。18 項目が WILL WORK、ENI の取得と自己所有 AMI の取得は WILL NOT WORK。実装は P2-18。
 - [ ] **P1-16 フェーズの締め**
   - [plan.md](plan.md) の完了条件を確認する。手動確認を利用者に依頼し、結果を `lessons.md` に書く。
   - `lessons.md` と `backlog.md` を見直し、Phase 02 の `todo.md` を詳細化する。

@@ -30,5 +30,5 @@
 ## D. 確認と締め
 
 - [ ] **P2-17 性能の実測**。500 件程度のリソースで、取得時間と一覧の操作感を測る。IAM ロールの取得時間も測る。リソース数が多いときに警告を出すかを決める。結果を `lessons.md` に書き、必要なら対策をタスクにする
-- [ ] **P2-18 (条件付き) AWS Emulator の結合テスト**。P1-15 で採用を決めた場合のみ。起動手順、環境変数、`@pytest.mark.emulator` のテスト、mise のタスク。要件: DEV-07
+- [ ] **P2-18 AWS Emulator の結合テスト** (P1-15 で採用を決定)。先に Emulator を最新へ更新する (`sudo` が要るので利用者に確認)。起動手順、環境変数、`@pytest.mark.emulator` のテスト、mise のタスク。対象は [09-dev-environment §3.6](../../docs/specs/09-dev-environment.md) で WILL WORK の操作だけ (ENI と自己所有 AMI は外す)。Phase 02 で新たに使う `elbv2:DescribeTags` と IAM の詳細取得は、使う前に同じ手順で確認する。要件: DEV-07
 - [ ] **P2-19 フェーズの締め**。完了条件の確認、手動確認の依頼、Phase 03 の `todo.md` の詳細化、ルートのターゲットになる種別を足すかどうかの判断 ([08-resource-catalog §6](../../docs/specs/08-resource-catalog.md))

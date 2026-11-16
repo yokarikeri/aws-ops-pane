@@ -85,7 +85,7 @@
 | 9 | 設定の保存 | 言及なし | 人が書く `config.toml` (読み取り専用) と、アプリが書く `state.json` を分ける | TOML の書き出しは標準ライブラリに無い。人が書いたコメントを壊さない |
 | 10 | クリップボード | 言及なし | コピー用の外部コマンド (`xclip`、`xsel`、`wl-copy`、`clip.exe`、`pbcopy`) が見つかればそれを使い、無ければ OSC 52 を使う | OSC 52 は端末によって効かず、成否も分からない。コマンドが無い環境では効かない場合があることを許容する |
 | 11 | SSO ログイン | `aws sso login` 連携 | SSO セッションごとに使うブラウザ (`BROWSER`) を設定できる。`aws login` 型プロファイルにも対応 | ポータルごとにブラウザとプロファイルが異なる運用のため |
-| 12 | テスト用の AWS | moto | moto を主とし、エラー経路は botocore `Stubber`、AWS Emulator は互換性確認後の任意の結合テスト層とする | Emulator が対象 API を満たすかは未確認。確認は Phase 01 のタスク (P1-15) |
+| 12 | テスト用の AWS | moto | moto を主とし、エラー経路は botocore `Stubber`、AWS Emulator は任意の結合テスト層とする | Emulator は権限不足の経路を試せず、ENI と自己所有 AMI の取得は互換性を確認できなかった (P1-15) |
 | 13 | i18n の導入時期 | 初期は英語のみ | 仕組み (`t()` とカタログ) は Phase 01 から入れ、日本語カタログは Phase 02 で足す | 後から文言を外出しする手戻りを避ける |
 | 14 | `mise` の `latest` 指定 | `latest` | 指定は維持し、`mise.lock` で実バージョンを固定する。ruff は mise だけで管理する | 再現性の確保。ruff の二重管理によるバージョンずれを避ける |
 | 15 | ALB の範囲 | ALB | ELBv2 のロードバランサーを種別 (application / network / gateway) の列付きですべて表示。変更は ALB を優先 | API が同じで、表示から除く理由が無い |
@@ -123,7 +123,7 @@
 未確認で残したもの:
 
 - `pytest-textual-snapshot` は最新の 1.1.0 ではなく 1.0.0 に解決された。採用可否は Phase 02 で判断する。
-- AWS Emulator (導入済み 1.0.367) が EC2 / ELBv2 / IAM の対象操作に対応するかは未確認。Phase 01 の P1-15 で互換性チェックを行う。
+- AWS Emulator は P1-15 で互換性を確認した。読み取り系 20 項目のうち 18 が WILL WORK、ENI の取得が WILL NOT WORK (FAILING_TRACE)、自己所有 AMI の取得が WILL NOT WORK (UNVERIFIED)。任意の結合テスト層として採用する。詳細は [specs/09-dev-environment.md §3.6](specs/09-dev-environment.md)。導入済みの 1.0.367 は最新 (1.0.471) より古く、更新が要る。
 
 ### 5.3 開発環境
 

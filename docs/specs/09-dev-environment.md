@@ -160,10 +160,46 @@ tests/
 
 ### 3.6 AWS Emulator の位置づけ
 
-- 開発機には AWS Emulator 1.0.367 が導入済み。ただし、本ツールが使う EC2 / ELBv2 / IAM の操作に対応しているかは未確認である。
-- Phase 01 の P1-15 で、`aws-emulator` スキルの互換性チェックに従って操作ごとに確認する。確認できた操作だけを結合テストの対象にする。確認できなければ採用を見送り、moto と `Stubber` だけで進める。
-- Emulator の制約として、アカウントは `000000000000` の 1 つ、リージョンごとの分離なし、状態はメモリ上のみ、リクエストを拒否しない (権限不足の経路は試せない)。
-- 使うときは、`aws sts get-caller-identity` が `000000000000` を返すことを確認してからテストを走らせる。実行ごとに生成される設定・認証情報・証明書はコミットしない。
+moto とは別の実装で読み取り系の操作を確かめる、任意の結合テスト層として採用する (P1-15 の結論)。既定のテスト実行には含めず、`@pytest.mark.emulator` を付けて明示的に実行する。実装は P2-18。
+
+**互換性チェックの結果 (2026-11-17)**
+
+`aws-emulator` スキルの手順で、操作ごとに判定した。対象は最新リリース v1.0.471 (レポートのコミット `91eb64ca`、採点 2026-11-16、sha256 `1d6efe5e…00cb2ec`)、トレース集のコミットは `4df2823b`。**開発機に入っているのは 1.0.367 で、最新より古い。先に更新すること。古い版は挙動が違う可能性がある。**
+
+| 操作 | 判定 | 根拠のトレース |
+| --- | --- | --- |
+| `sts:GetCallerIdentity` | WILL WORK | `sts/get-caller-identity-is-stable-across-calls`、`sts/get-caller-identity-reflects-iam-user` (ともに passed) |
+| `ec2:DescribeRegions` | WILL WORK | `ec2/op-contract-describe-regions` (passed) |
+| `ec2:DescribeVpcs` | WILL WORK | `ec2/op-contract-describe-vpcs` (passed) |
+| `ec2:DescribeSubnets` | WILL WORK | `ec2/vpc-subnet-create-describe-delete-lifecycle` (passed) |
+| `ec2:DescribeRouteTables` | WILL WORK | `ec2/op-contract-describe-route-tables` (passed) |
+| `ec2:DescribeSecurityGroups` | WILL WORK | `ec2/security-group-authorize-revoke-ingress` (passed) |
+| `ec2:DescribeInstances` | WILL WORK | `ec2/create-tags-and-filter-describe-instances` (passed) |
+| `ec2:DescribeNetworkInterfaces` | **WILL NOT WORK** (FAILING_TRACE) | `ec2/describe-network-interfaces-contract` (mismatch) |
+| `ec2:DescribeAddresses` | WILL WORK | `ec2/op-contract-describe-addresses` (passed) |
+| `ec2:DescribeImages` (`ImageIds` 指定) | WILL WORK | `ec2/op-contract-describe-images` (passed) |
+| `ec2:DescribeImages` (`Owners=self`) | **WILL NOT WORK** (UNVERIFIED) | 直接のトレースなし (自己所有の一覧を主題にしたものが無い) |
+| `ec2:DescribeVolumes` | WILL WORK | `ec2/op-contract-describe-volumes` (passed) |
+| `elbv2:DescribeLoadBalancers` | WILL WORK | `elbv2/op-contract-describe-load-balancers` (passed) |
+| `elbv2:DescribeListeners` | WILL WORK | `elbv2/op-contract-describe-listeners` (passed) |
+| `elbv2:DescribeRules` | WILL WORK | `elbv2/describe-rules-returns-priority-ordered` (passed) |
+| `elbv2:DescribeTargetGroups` | WILL WORK | `elbv2/op-contract-describe-target-groups` (passed) |
+| `elbv2:DescribeTargetHealth` | WILL WORK | `elbv2/register-targets-and-describe-health` (passed) |
+| `iam:ListRoles` | WILL WORK | `iam/op-contract-list-roles`、`iam/list-roles-includes-created` (ともに passed) |
+| `iam:ListInstanceProfiles` | WILL WORK | `iam/op-contract-list-instance-profiles` (passed) |
+| `iam:ListAccountAliases` | WILL WORK | `iam/list-account-aliases-contract` (passed) |
+
+判定を変えるもの: ENI は上記トレースが passed になること。自己所有 AMI は、`Owners=self` の一覧を主題にしたトレースがトレース集に入り、それが passed になること。
+
+未確認の操作 (使う時点で同じ手順で確認する): `elbv2:DescribeTags`、`iam:GetRole`、`iam:ListAttachedRolePolicies`、`iam:ListRolePolicies`、および Phase 03 以降の変更系の操作すべて。
+
+**使うときの決まり**
+
+- 結合テストの対象は、上の表で WILL WORK の操作だけにする。ENI (`ec2.network-interface`) と自己所有 AMI の取得は対象から外し、moto と `Stubber` で検証する。
+- Emulator の制約: アカウントは `000000000000` の 1 つ、リージョンごとの分離なし、状態はメモリ上のみ、リクエストを拒否しない (権限不足の経路は試せない)。
+- テストの前に `aws sts get-caller-identity` が `000000000000` を返すことを確認する。それ以外なら実 AWS に向いているので中止する。
+- 実行ごとに生成される設定・認証情報・証明書はコミットしない。TLS 検証は無効にしない。
+- Emulator の更新には `sudo` が要る。更新するときは利用者に確認する。
 
 ### 3.7 手動確認
 
