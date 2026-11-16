@@ -1,0 +1,39 @@
+# aws-ops-pane の設定例。~/.config/aws-ops-pane/config.toml に置く。
+# すべて省略できる。仕様は docs/specs/07-config.md。
+
+[ui]
+language = "en"                         # en (ja は Phase 02 で追加)
+timezone = "Asia/Tokyo"                 # IANA 名、または "local"
+datetime_format = "%Y-%m-%d %a %H:%M"   # strftime 形式。%a は表示言語の曜日
+theme = "textual-dark"                  # Textual の組み込みテーマ名
+clipboard = "auto"                      # auto | command | osc52
+
+[aws]
+default_profile = ""
+default_region = ""
+regions = ["ap-northeast-1", "us-east-1"]
+max_concurrency = 8
+
+[audit]
+enabled = true
+dir = ""
+
+[editor]
+command = ""
+
+[[profile_rules]]
+match = "prod-*"
+protected = true
+
+[[profile_rules]]
+match = "audit-*"
+read_only = true
+
+[accounts."123456789012"]
+name = "dev"
+
+[sso_sessions.personal-main]
+browser = "wsl-browse-chrome"
+
+[sso_sessions.company-main]
+browser = "wsl-browse-msedge-work"

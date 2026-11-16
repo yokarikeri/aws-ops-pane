@@ -1,0 +1,45 @@
+# aws-ops-pane
+
+TUI 版の簡易 AWS マネジメントコンソール。ペイン表示で日々の運用 (Ops) を完結させることを狙う。
+
+> **状態: 計画・設計段階。** まだ実装はない。着手順は [tasks/phase-01/todo.md](tasks/phase-01/todo.md) を参照。
+
+## 何をするツールか
+
+| 柱 | 内容 |
+| --- | --- |
+| 閲覧 (Read) | 複数リソースを横断した一覧を表で表示。インクリメンタル検索、表示列の切り替え、関連リソースへのジャンプ、Markdown でのコピー |
+| 変更 (Mutation) | コメント付き YAML を `$EDITOR` で編集し、構文・スキーマ・事前検証・最終確認を通過したものだけを適用 |
+| 記録 (Audit) | 変更前後の状態を正規化 JSON で保存し、ローカル Git で履歴・差分を管理 |
+| 再現 (Replay) | 適用した YAML を記録から呼び出し、調整して再実行 |
+
+初期の対象は VPC / サブネット / ルートテーブル、ALB 周辺、EC2 周辺 (詳細は [リソースカタログ](docs/specs/08-resource-catalog.md))。
+
+## ドキュメント
+
+| 文書 | 内容 |
+| --- | --- |
+| [docs/development-plan.md](docs/development-plan.md) | 開発計画書: 目的、スコープ、技術スタック、フェーズ計画、リスク、未決事項 |
+| [docs/design.md](docs/design.md) | 設計書: アーキテクチャ、データモデル、主要フロー、設計判断 |
+| [docs/specs/](docs/specs/README.md) | 機能別の仕様 (簡易 SDD) |
+| [tasks/](tasks/README.md) | フェーズごとの計画・タスク・バックログ・教訓 |
+| [AGENTS.md](AGENTS.md) | コーディングエージェント (と人間) 向けの作業ルール |
+
+## 開発環境
+
+前提: Linux (WSL2 上の Ubuntu で確認)、[mise](https://mise.jdx.dev/)、Git。
+
+```sh
+mise install        # aws-cli / python / uv / ruff を導入
+mise run setup      # Python 依存を導入 (pyproject.toml 作成後)
+mise run check      # lint + typecheck + test
+mise run run        # TUI を起動
+```
+
+タスク一覧は `mise tasks`、定義は [mise.toml](mise.toml)。
+
+## 安全に関する方針
+
+- 自動テストは実 AWS に接続しない (moto とスタブを使う)。
+- 変更系の操作は必ず検証ゲートと最終確認を通り、適用前の状態が記録できない場合は実行しない。
+- 認証情報は保持しない。AWS CLI / botocore の認証チェーンとトークンキャッシュをそのまま使う。

@@ -1,0 +1,219 @@
+# 08. リソースカタログ (`CAT`)
+
+## 1. 目的
+
+対応するリソース種別ごとに、取得に使う API、ID、一覧の列、リレーション、変更の可否を一か所に定める。アダプタを書くときの仕様であり、対応範囲の一覧でもある。
+
+## 2. 要件
+
+| ID | 内容 | 受け入れ基準 | フェーズ |
+| --- | --- | --- | --- |
+| CAT-01 | ネットワーク 3 種別を閲覧できる | VPC、サブネット、ルートテーブルが §3 のとおり取得・表示され、リレーションをたどれる | 01 |
+| CAT-02 | ロードバランサー周辺 5 種別を閲覧できる | ロードバランサー、リスナー、リスナールール、ターゲットグループ、セキュリティグループ | 02 |
+| CAT-03 | コンピュート周辺 7 種別を閲覧できる | インスタンス、ENI、EIP、AMI、EBS ボリューム、インスタンスプロファイル、IAM ロール | 02 |
+| CAT-04 | ALB のルーティングを 1 つの表で見られる | 複合ビューで、ロードバランサーからターゲットの健全性までが 1 行で分かる | 02 |
+| CAT-05 | 変更の可否が §4 の表のとおりである | 表で「対応」とした操作が、その種別のミューテータで実行できる | 03, 04 |
+
+## 3. 種別ごとの定義
+
+列の **太字** は既定で表示する列。リレーションは順方向だけを書く (逆方向は自動で引ける)。
+
+### 3.1 ネットワーク
+
+#### `ec2.vpc` — VPC
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | `ec2:DescribeVpcs` |
+| ID / 名前 | `VpcId` / Name タグ |
+| 列 | **Name**、**VPC ID**、**CIDR** (`CidrBlock`)、**State**、**Default** (`IsDefault`)、追加の CIDR、DHCP オプション、Owner、Tags |
+| リレーション | なし (サブネットなどから参照される側) |
+
+#### `ec2.subnet` — サブネット
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | `ec2:DescribeSubnets` |
+| ID / 名前 | `SubnetId` / Name タグ |
+| 列 | **Name**、**Subnet ID**、**VPC**、**CIDR**、**AZ**、**空き IP 数** (`AvailableIpAddressCount`)、**ルートテーブル**、パブリック IP の自動割り当て (`MapPublicIpOnLaunch`)、AZ ID、State、Tags |
+| リレーション | `vpc` → `ec2.vpc` (`VpcId`)。`route_table` → `ec2.route-table` (関数: 明示的な関連付けがあればそれ、無ければ VPC のメインルートテーブル) |
+
+#### `ec2.route-table` — ルートテーブル
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | `ec2:DescribeRouteTables` |
+| ID / 名前 | `RouteTableId` / Name タグ |
+| 列 | **Name**、**Route Table ID**、**VPC**、**Main** (メインかどうか)、**関連付けサブネット数**、**ルート数**、Owner、Tags |
+| 詳細 | ルートの表 (宛先、ターゲット、状態、作成元) |
+| リレーション | `vpc` → `ec2.vpc`。`subnets` → `ec2.subnet` (`Associations[].SubnetId`)。`route_instances` → `ec2.instance` (`Routes[].InstanceId`)。`route_enis` → `ec2.network-interface` (`Routes[].NetworkInterfaceId`) |
+| 備考 | インターネットゲートウェイ、NAT ゲートウェイなど未対応の種別を指すターゲットは、ID の文字列として表示する |
+
+### 3.2 ロードバランサー
+
+#### `elbv2.load-balancer` — ロードバランサー
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | `elasticloadbalancing:DescribeLoadBalancers`、タグは `DescribeTags` (1 回に 20 ARN まで) |
+| ID / 名前 | `LoadBalancerArn` / `LoadBalancerName` |
+| 列 | **Name**、**Type** (application / network / gateway)、**Scheme**、**State**、**DNS 名**、**VPC**、AZ、セキュリティグループ、IP アドレスタイプ、作成日時、ARN、Tags |
+| リレーション | `vpc`。`subnets` (`AvailabilityZones[].SubnetId`)。`security_groups` (`SecurityGroups[]`) |
+
+#### `elbv2.listener` — リスナー
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | ロードバランサーごとに `DescribeListeners` |
+| 依存 | `elbv2.load-balancer` |
+| ID / 名前 | `ListenerArn` / `<プロトコル>:<ポート>` |
+| 列 | **ロードバランサー**、**Protocol**、**Port**、**既定アクション** (要約)、SSL ポリシー、証明書、ARN |
+| リレーション | `load_balancer` (`LoadBalancerArn`)。`target_groups` (既定アクションの転送先) |
+
+#### `elbv2.listener-rule` — リスナールール
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | リスナーごとに `DescribeRules` |
+| 依存 | `elbv2.listener` |
+| ID / 名前 | `RuleArn` / `<優先度>` |
+| 列 | **リスナー**、**優先度**、**条件** (要約)、**アクション** (要約)、既定ルールかどうか、ARN |
+| リレーション | `listener` (取得時に付与したリスナー ARN)。`target_groups` (アクションの転送先) |
+
+#### `elbv2.target-group` — ターゲットグループ
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | `DescribeTargetGroups`。ターゲットの健全性はグループごとに `DescribeTargetHealth` |
+| ID / 名前 | `TargetGroupArn` / `TargetGroupName` |
+| 列 | **Name**、**Protocol**、**Port**、**ターゲットタイプ**、**健全 / 全体**、**VPC**、ヘルスチェック (要約)、ロードバランサー、ARN、Tags |
+| 詳細 | ターゲットの表 (ID、ポート、AZ、健全性、理由) |
+| リレーション | `vpc`。`load_balancers` (`LoadBalancerArns[]`)。`target_instances` → `ec2.instance` (ターゲットタイプが instance のとき)。`target_enis` → `ec2.network-interface` (関数: ターゲットタイプが ip のとき、プライベート IP が一致する ENI) |
+| 備考 | 健全性は変化しやすいため、正規化 JSON から除く (`volatile_paths`)。登録ターゲットの一覧は含める |
+
+#### `ec2.security-group` — セキュリティグループ
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | `ec2:DescribeSecurityGroups` |
+| ID / 名前 | `GroupId` / Name タグ、無ければ `GroupName` |
+| 列 | **Name**、**Group ID**、**Group Name**、**VPC**、**インバウンド数**、**アウトバウンド数**、**Description**、利用している ENI の数、Owner、Tags |
+| 詳細 | インバウンドとアウトバウンドのルールの表 (プロトコル、ポート、送信元 / 送信先、説明) |
+| リレーション | `vpc`。`referenced_groups` → `ec2.security-group` (ルールが参照するグループ) |
+
+### 3.3 コンピュート
+
+#### `ec2.instance` — EC2 インスタンス
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | `ec2:DescribeInstances` |
+| ID / 名前 | `InstanceId` / Name タグ |
+| 列 | **Name**、**Instance ID**、**State**、**Type**、**AZ**、**Private IP**、**Public IP**、VPC、サブネット、セキュリティグループ、インスタンスプロファイル、AMI、キーペア、起動日時、プラットフォーム、アーキテクチャ、Tags |
+| リレーション | `vpc`、`subnet`、`security_groups` (`SecurityGroups[].GroupId`)、`network_interfaces` (`NetworkInterfaces[].NetworkInterfaceId`)、`volumes` (`BlockDeviceMappings[].Ebs.VolumeId`)、`image` (`ImageId`)、`instance_profile` → `iam.instance-profile` (ARN の末尾の名前で対応づけ) |
+| 備考 | 終了済み (terminated) のインスタンスも API が返す間は表示する |
+
+#### `ec2.network-interface` — ENI
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | `ec2:DescribeNetworkInterfaces` |
+| ID / 名前 | `NetworkInterfaceId` / Name タグ、無ければ `Description` |
+| 列 | **Name**、**ENI ID**、**Status**、**種類** (`InterfaceType`)、**Private IP**、**Public IP**、**アタッチ先**、サブネット、セキュリティグループ、Description、リクエスタ管理かどうか、Tags |
+| リレーション | `vpc`、`subnet`、`security_groups` (`Groups[].GroupId`)、`instance` (`Attachment.InstanceId`) |
+
+#### `ec2.elastic-ip` — Elastic IP
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | `ec2:DescribeAddresses` |
+| ID / 名前 | `AllocationId` / Name タグ、無ければ `PublicIp` |
+| 列 | **Name**、**Public IP**、**Allocation ID**、**インスタンス**、**ENI**、**Private IP**、Association ID、ネットワークボーダーグループ、Tags |
+| リレーション | `instance` (`InstanceId`)、`network_interface` (`NetworkInterfaceId`) |
+
+#### `ec2.image` — AMI
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | `ec2:DescribeImages` を 2 回。(1) `Owners=["self"]`。(2) インスタンスが参照していて (1) に無い `ImageIds` |
+| 依存 | `ec2.instance` |
+| ID / 名前 | `ImageId` / `Name` |
+| 列 | **Name**、**Image ID**、**State**、**アーキテクチャ**、**作成日時**、**Owner**、公開かどうか、ルートデバイスタイプ、非推奨日時、Description、Tags |
+| リレーション | なし (インスタンスから参照される側) |
+| 備考 | 所有者を絞らずに呼ぶと公開 AMI がすべて返るため、必ず絞る。登録解除済みで取得できない AMI は未解決の参照として残す |
+
+#### `ec2.volume` — EBS ボリューム
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | `ec2:DescribeVolumes` |
+| ID / 名前 | `VolumeId` / Name タグ |
+| 列 | **Name**、**Volume ID**、**State**、**Size (GiB)**、**Type**、**アタッチ先**、**AZ**、IOPS、スループット、暗号化、作成日時、Tags |
+| リレーション | `instance` (`Attachments[].InstanceId`) |
+
+#### `iam.instance-profile` — インスタンスプロファイル
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | `iam:ListInstanceProfiles` (グローバル) |
+| ID / 名前 | `InstanceProfileName` |
+| 列 | **Name**、**ロール**、**Path**、**作成日時**、ARN |
+| リレーション | `roles` → `iam.role` (`Roles[].RoleName`) |
+
+#### `iam.role` — IAM ロール
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | `iam:ListRoles` (グローバル) |
+| ID / 名前 | `RoleName` |
+| 列 | **Name**、**Path**、**Description**、**作成日時**、最大セッション時間、ARN |
+| 遅延取得 | 詳細を開いたとき: `iam:GetRole` (最終使用日時、タグ)、`ListAttachedRolePolicies`、`ListRolePolicies` |
+| 詳細 | 信頼ポリシー (JSON)、アタッチされた管理ポリシー、インラインポリシーの名前 |
+| リレーション | なし (インスタンスプロファイルから参照される側) |
+
+### 3.4 複合ビュー
+
+#### `view.alb-routing` — ALB ルーティング一覧 (Phase 02)
+
+行はリスナールール。列は、ロードバランサー、リスナー (プロトコルとポート)、優先度、条件、アクション、ターゲットグループ、健全 / 全体。ロードバランサーからターゲットまでの経路を 1 つの表で確認する。
+
+## 4. 変更の可否
+
+「03」「04」は対応するフェーズ。「—」は当面対応しない。更新の列は、編集できる主な内容を示す。
+
+| 種別 | タグ | 更新 | 作成 | 削除 | アクション |
+| --- | --- | --- | --- | --- | --- |
+| `ec2.vpc` | 03 | — | — | — | — |
+| `ec2.subnet` | 03 | — | — | — | — |
+| `ec2.route-table` | 03 | 04 (ルートの追加・置換・削除) | — | — | — |
+| `ec2.security-group` | 03 | 03 (ルール) | 04 | 04 | — |
+| `elbv2.load-balancer` | 03 | — | — | — | — |
+| `elbv2.listener` | 03 | — | — | — | — |
+| `elbv2.listener-rule` | 03 | 04 (条件、アクション、優先度) | 04 | 04 | — |
+| `elbv2.target-group` | 03 | 03 (ターゲットの登録・解除) | — | — | — |
+| `ec2.instance` | 03 | — | — | — | 04 (起動、停止、再起動) |
+| `ec2.network-interface` | 03 | — | — | — | — |
+| `ec2.elastic-ip` | 03 | — | — | — | 04 (関連付け、解除) |
+| `ec2.image` | 03 | — | — | — | — |
+| `ec2.volume` | 03 | — | — | — | — |
+| `iam.instance-profile` | — | — | — | — | — |
+| `iam.role` | 03 | — | — | — | — |
+
+対応しない操作 (VPC やインスタンスの作成・削除など) は、IaC で管理すべき範囲と考える。要望が出たらバックログで検討する。
+
+## 5. テスト観点
+
+種別ごとに、moto で次を確認する。
+
+- リソースを作成して取得し、ID、名前、タグ、主要な列の値が得られること。
+- 宣言したリレーションが解決されること。関数形式のリレーション (サブネットのルートテーブル、IP ターゲットの ENI) は、分岐ごとに確認する。
+- 正規化 JSON が安定していること。
+- 0 件のとき空の一覧になること。
+
+moto が対応していない挙動は `Stubber` で応答を与えて確認し、差異を `lessons.md` に記録する。
+
+## 6. 決定事項と保留
+
+- 決定: IAM ロールは全ロールを `ListRoles` で取得し、詳細 (ポリシー) は開いたときに取得する。実測してあまりに遅ければ再検討する (P2-17)。
+- 決定: セキュリティグループのルール ID を利用者に意識させない ([04-mutation.md](04-mutation.md))。
+- 未決: インターネットゲートウェイ、NAT ゲートウェイ、VPC エンドポイントなど、ルートのターゲットになる種別の追加時期。強い要望は無いため、各フェーズの実装との兼ね合いで決める。Phase 02 の締め (P2-19) で、ルートのターゲットが ID の文字列のままで困るかを見て判断する。

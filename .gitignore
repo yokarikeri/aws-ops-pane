@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# uv / 仮想環境
+.venv/
+
+# ツールのキャッシュ
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Textual スナップショットテストの差分レポート
+snapshot_report.html
+
+# AWS Emulator の実行ごとの生成物 (証明書・認証情報を含むためコミット禁止)
+.aws-emulator/
+
+# ローカル専用の設定・秘匿情報
+.env
+.env.*
+mise.local.toml
+*.local.toml
+.claude/settings.local.json
+
+# 監査ディレクトリをリポジトリ直下に置いて試す場合の保険 (アカウント ID などを含む)
+/audit/
+
+# エディタ・OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+.DS_Store
