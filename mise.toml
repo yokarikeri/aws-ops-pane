@@ -1,0 +1,50 @@
+[tools]
+"aqua:aws/aws-cli" = { version = "latest", symlink_bins = true }
+"core:python" = "3.14.10" # 3.15 系は C/Rust 拡張の wheel 対応待ちを避けるため非推奨
+"aqua:astral-sh/uv" = "latest"
+"aqua:astral-sh/ruff" = "latest"
+
+[env]
+# Python は mise 管理のものだけを使う (uv に別の Python をダウンロードさせない)
+UV_PYTHON_DOWNLOADS = "never"
+
+# ---------------------------------------------------------------------------
+# タスク (開発コマンドの唯一の入口)。詳細: docs/specs/09-dev-environment.md
+# Python 系タスクは pyproject.toml 作成 (tasks/phase-01/todo.md の P1-01) 後に動作する。
+# ---------------------------------------------------------------------------
+
+[tasks.setup]
+description = "Python 依存をインストールし、コミット前フックを有効にする"
+run = ["uv sync", "git config core.hooksPath .githooks"]
+
+[tasks.run]
+description = "TUI を起動する (引数はそのまま渡る: mise run run -- --profile foo)"
+run = "uv run aws-ops-pane"
+
+[tasks.dev]
+description = "Textual 開発モードで起動する (ログは別端末の `mise run console` に出る)"
+run = "uv run textual run --dev -c aws-ops-pane"
+
+[tasks.console]
+description = "Textual の開発コンソールを開く"
+run = "uv run textual console"
+
+[tasks.format]
+description = "コードを整形し、自動修正可能な Lint 違反を直す"
+run = ["ruff format .", "ruff check --fix ."]
+
+[tasks.lint]
+description = "整形と Lint を検査する (変更はしない)"
+run = ["ruff format --check .", "ruff check ."]
+
+[tasks.typecheck]
+description = "mypy (strict) で型検査する"
+run = "uv run mypy"
+
+[tasks.test]
+description = "テストを実行する (実 AWS・エミュレーター不要)"
+run = "uv run pytest"
+
+[tasks.check]
+description = "品質ゲート: lint + typecheck + test (コミット前に必ず通す)"
+depends = ["lint", "typecheck", "test"]

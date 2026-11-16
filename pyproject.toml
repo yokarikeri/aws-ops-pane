@@ -1,0 +1,53 @@
+[project]
+name = "aws-ops-pane"
+version = "0.1.0"
+description = "TUI mini AWS management console for day-to-day operations"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "textual>=8.2,<9",
+    "boto3>=1.44",
+    "pydantic>=2.14,<3",
+    "ruamel.yaml>=0.19",
+    "jmespath>=1.0",
+]
+
+[project.scripts]
+aws-ops-pane = "aws_ops_pane.cli:main"
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4",
+    "boto3-stubs[ec2,elbv2,iam,sts]>=1.44",
+    "types-jmespath>=1.0",
+    "pytest>=9.2",
+    "pytest-asyncio>=1.5",
+    "moto[ec2,elbv2,iam,sts]>=5.2",
+    "textual-dev>=1.8",
+]
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+src = ["src", "tests"]
+extend-exclude = ["*.md"]  # do not reformat code blocks in the docs
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "C4", "SIM", "PTH", "RUF"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+plugins = ["pydantic.mypy"]
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra --strict-markers -m 'not emulator'"
+markers = ["emulator: requires a running AWS Emulator (opt-in)"]

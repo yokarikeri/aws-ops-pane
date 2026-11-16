@@ -1,0 +1,4 @@
+#!/bin/sh
+# Run the quality gate before every commit (docs/specs/09-dev-environment.md, DEV-09).
+# Skip in a hurry with `git commit --no-verify`, but run `mise run check` before calling work done.
+exec mise run check
