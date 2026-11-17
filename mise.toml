@@ -10,7 +10,6 @@ UV_PYTHON_DOWNLOADS = "never"
 
 # ---------------------------------------------------------------------------
 # タスク (開発コマンドの唯一の入口)。詳細: docs/specs/09-dev-environment.md
-# Python 系タスクは pyproject.toml 作成 (tasks/phase-01/todo.md の P1-01) 後に動作する。
 # ---------------------------------------------------------------------------
 
 [tasks.setup]
@@ -48,3 +47,7 @@ run = "uv run pytest"
 [tasks.check]
 description = "品質ゲート: lint + typecheck + test (コミット前に必ず通す)"
 depends = ["lint", "typecheck", "test"]
+
+[tasks."emulator:update"]
+description = "AWS Emulator を最新へ更新する (署名を検証。sudo が要る。--check で検証のみ)"
+run = "scripts/update-aws-emulator.sh"

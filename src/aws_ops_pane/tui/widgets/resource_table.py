@@ -17,7 +17,14 @@ from aws_ops_pane.tui.widths import WidthSpec, allocate, truncate
 
 _SORT_MARK: dict[SortDirection, str] = {"asc": " ▲", "desc": " ▼"}
 _SCROLLBAR = 2
+_SHORT_HEADER = 12
 _RIGHT_ALIGNED = frozenset({"number"})
+
+
+def _floor(column: ColumnDef, header_width: int) -> int:
+    """The narrowest a column may get. A short header is kept readable in full."""
+    floor = min(column.min_width, column.max_width)
+    return max(floor, header_width) if header_width <= _SHORT_HEADER else floor
 
 
 class ResourceTable(DataTable[Text]):
@@ -50,7 +57,7 @@ class ResourceTable(DataTable[Text]):
                 natural=max(
                     [cell_len(headers[index]), *(cell_len(row.cells[index]) for row in rows)]
                 ),
-                min_width=min(column.min_width, column.max_width),
+                min_width=_floor(column, cell_len(headers[index])),
                 max_width=max(column.max_width, cell_len(headers[index])),
                 priority=column.priority,
             )

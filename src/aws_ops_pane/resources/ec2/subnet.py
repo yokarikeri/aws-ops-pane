@@ -42,8 +42,16 @@ class SubnetAdapter(ResourceAdapter):
         name_column(),
         id_column("col.subnet_id"),
         ref_column("vpc", "col.vpc", "vpc"),
-        ColumnDef("cidr", "col.cidr", "CidrBlock", priority=80, min_width=9, max_width=18),
-        ColumnDef("az", "col.az", "AvailabilityZone", priority=70, min_width=4, max_width=16),
+        ColumnDef("cidr", "col.cidr", "CidrBlock", priority=80, min_width=18, max_width=18),
+        ColumnDef(
+            "az",
+            "col.az",
+            "AvailabilityZone",
+            priority=70,
+            min_width=6,
+            max_width=16,
+            truncate="start",  # zones of a region differ in their last character
+        ),
         ColumnDef(
             "free_ips",
             "col.free_ips",

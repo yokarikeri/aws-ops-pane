@@ -25,6 +25,7 @@
 | テストのみ | `mise run test` (絞り込み: `uv run pytest tests/core -k graph`) |
 | 起動 | `mise run run -- --profile <name>` |
 | Textual 開発モード | `mise run dev` と `mise run console` |
+| AWS Emulator の更新 | `mise run emulator:update` (検証のみなら `-- --check`) |
 
 コミット前フック (`.githooks/pre-commit`) が `mise run check` を実行する。`mise run setup` で有効になる。
 
@@ -68,6 +69,8 @@
 - TLS 検証を無効化しない (`verify=False`、`--no-verify-ssl` は禁止)。
 - 実在のアカウント ID、ARN、プロファイル名、SSO セッション名、認証情報をコード・テスト・ドキュメント・コミットに含めない。例示には `123456789012` と架空の名前を使う。
 - `.aws-emulator/` と監査ディレクトリの中身をコミットしない。
+- `scripts/verify-env/` は、ユーザーが実アカウントに手動確認用のリソースを作るためのもの ([docs/manual-verification.md](docs/manual-verification.md))。エージェントが実行してよい相手は AWS Emulator だけ。
+- AWS Emulator の更新は、`scripts/update-aws-emulator.sh` で行ってよい (2026-11-17 にユーザーが許可)。`sudo` がパスワードを求める環境では実行できないので、その場合はユーザーに依頼する。
 
 ## コーディング規約
 

@@ -31,7 +31,7 @@ class VpcAdapter(ResourceAdapter):
     columns = (
         name_column(),
         id_column("col.vpc_id"),
-        ColumnDef("cidr", "col.cidr", "CidrBlock", priority=80, min_width=9, max_width=18),
+        ColumnDef("cidr", "col.cidr", "CidrBlock", priority=80, min_width=18, max_width=18),
         ColumnDef("state", "col.state", "State", kind="state", priority=70, max_width=12),
         ColumnDef("default", "col.default", "IsDefault", kind="bool", min_width=3, max_width=7),
         ColumnDef("extra_cidrs", "col.extra_cidrs", _extra_cidrs, default=False),

@@ -1,0 +1,203 @@
+# 手動確認用の環境
+
+実アカウントでの手動確認 (各フェーズの `plan.md` にある「手動確認の手順」) に使う、検証用のメンバーアカウントとリソースを用意する手順。作成も片付けも `scripts/verify-env/` のスクリプトで行う。
+
+| 項目 | 内容 |
+| --- | --- |
+| 作るもの | メンバーアカウント 1 つ、VPC 2、サブネット 7、ルートテーブル 2、インターネットゲートウェイ 1。任意で、権限を絞った IAM ロール 1 |
+| 費用 | かからない。ここで作るリソースに時間課金のものは無い |
+| 所要時間 | アカウント作成に数分、リソース作成に 1 分ほど |
+| 片付け | `down.sh` でリソースをすべて削除する。アカウントは残る |
+
+Phase 02 で扱う EC2 やロードバランサーは費用がかかるため、ここには含めていない。Phase 02 の実装時に、別のスクリプトとして足す (P2-20)。
+
+## 1. 前提
+
+- AWS CLI v2 が使えること (`mise install` で入る)。
+- AWS Organizations の**管理アカウント**に、管理者権限で入れるプロファイルがあること。以下では `<管理プロファイル>` と書く。
+- そのプロファイルでログイン済みであること (`aws sso login --profile <管理プロファイル>`)。
+
+すでに検証に使えるメンバーアカウントがあるなら、§2 を飛ばして §3 から始めてよい。
+
+## 2. メンバーアカウントを作る
+
+未使用のメールアドレスが 1 つ要る。メールサービスが対応していれば、`you+aop-verify@example.com` のような別名でよい。
+
+```sh
+AWS_PROFILE=<管理プロファイル> \
+ACCOUNT_EMAIL=<未使用のメールアドレス> \
+scripts/verify-env/create-member-account.sh
+```
+
+スクリプトがすること:
+
+1. 認証情報が管理アカウントのものであることを確かめる (違えば止まる)。
+2. 同じ名前 (既定は `aop-verify`。`ACCOUNT_NAME` で変えられる) の有効なアカウントがあれば、作らずにその ID を表示する。
+3. 確認を求めたうえで `organizations:CreateAccount` を呼び、完了を待つ。新しいアカウントには、管理アカウントから引き受けられるロール `OrganizationAccountAccessRole` ができる。
+4. アカウント ID と、`~/.aws/config` に足すプロファイルの例を表示する。
+
+注意:
+
+- **AWS Control Tower を使っている場合**、この方法で作ったアカウントは Control Tower に登録されない。統制の対象にしたいなら、Account Factory から作ること。スクリプトはランディングゾーンを検出すると、その旨を表示する。
+- アカウントは簡単には消せない。閉じる操作をしても、完了まで 90 日かかる (§7)。
+
+## 3. プロファイルを足す
+
+スクリプトが表示した内容を `~/.aws/config` に足す。
+
+```ini
+[profile aop-verify]
+role_arn = arn:aws:iam::<メンバーアカウント ID>:role/OrganizationAccountAccessRole
+source_profile = <管理プロファイル>
+region = ap-northeast-1
+```
+
+確認する。`Account` がメンバーアカウントの ID になっていればよい。
+
+```sh
+aws sts get-caller-identity --profile aop-verify
+```
+
+以降のコマンドのために、次を設定しておく。`EXPECTED_ACCOUNT_ID` は安全装置で、認証情報のアカウントがこれと違うとスクリプトは何もせずに止まる。
+
+```sh
+export AWS_PROFILE=aop-verify
+export EXPECTED_ACCOUNT_ID=<メンバーアカウント ID>
+```
+
+この形のプロファイルは、本ツールでは「`source_profile` をたどった先が SSO」として扱われる。セッションが切れていれば、`aws sso login --profile aop-verify` の実行を尋ねられる。
+
+<details>
+<summary>IAM Identity Center から直接入れるようにする場合 (任意)</summary>
+
+ロールの引き受けではなく、Identity Center の割り当てで入りたい場合は、管理アカウントで次を行う。Identity Center のあるリージョンを指定すること。
+
+```sh
+export AWS_PROFILE=<管理プロファイル>
+INSTANCE_ARN=$(aws sso-admin list-instances --query 'Instances[0].InstanceArn' --output text)
+STORE_ID=$(aws sso-admin list-instances --query 'Instances[0].IdentityStoreId' --output text)
+
+aws sso-admin list-permission-sets --instance-arn "$INSTANCE_ARN"      # 使う許可セットの ARN を選ぶ
+aws identitystore list-users --identity-store-id "$STORE_ID" \
+  --query 'Users[].[UserName,UserId]' --output text                   # 自分のユーザー ID を調べる
+
+aws sso-admin create-account-assignment \
+  --instance-arn "$INSTANCE_ARN" \
+  --target-type AWS_ACCOUNT --target-id <メンバーアカウント ID> \
+  --permission-set-arn <許可セットの ARN> \
+  --principal-type USER --principal-id <ユーザー ID>
+```
+
+その後、`aws configure sso` でそのアカウントとロールのプロファイルを作る。
+
+</details>
+
+## 4. 検証用リソースを作る
+
+```sh
+scripts/verify-env/network-up.sh
+```
+
+作成するもの (すべてタグ `aws-ops-pane:verify=network` を持つ):
+
+| 種別 | Name | 内容 | 確かめたいこと |
+| --- | --- | --- | --- |
+| VPC | `aop-verify-main` | `10.80.0.0/16`、追加の CIDR `10.81.0.0/16` | 詳細の「Additional CIDRs」 |
+| VPC | `aop-verify-isolated` | `10.90.0.0/16`。インターネットゲートウェイなし | 複数 VPC での絞り込みと関連 |
+| サブネット | `aop-verify-public-a`、`aop-verify-public-c` | main の 2 つの AZ | 明示的に関連付けたルートテーブルが出ること |
+| サブネット | `aop-verify-private-a` | main | 同上 (別のルートテーブル) |
+| サブネット | `aop-verify-private-c-with-a-deliberately-long-name-to-check-truncation` | main | 長い名前の省略表示 |
+| サブネット | `aop-verify-検証用の日本語名サブネット` | main | 全角文字の幅、日本語での検索 |
+| サブネット | (Name タグなし) | main | Name が `-` になり、他から参照されるときは ID で出ること |
+| サブネット | `aop-verify-isolated-a` | isolated | — |
+| インターネットゲートウェイ | `aop-verify-igw` | main にアタッチ | ルートのターゲットとして ID が出ること |
+| ルートテーブル | `aop-verify-public-rt` | `0.0.0.0/0` → インターネットゲートウェイ。public の 2 サブネットに関連付け | ルートの一覧、サブネット数 2 |
+| ルートテーブル | `aop-verify-private-rt` | private-a に関連付け | サブネット数 1 |
+| ルートテーブル | (各 VPC のメイン。Name なし) | 関連付けの無いサブネットに効く | サブネット数が main で 3、isolated で 1 |
+
+すでに検証用の VPC がある場合、スクリプトは作らずに止まる。作り直すときは先に `down.sh` を実行する。
+
+リージョンにデフォルト VPC があれば、その VPC・サブネット・ルートテーブルも一覧に出る (Name は `-`)。
+
+## 5. 権限を絞ったロールを作る (任意)
+
+「一部の種別を読む権限が無い」状況を確かめるためのロール。VPC とサブネットは読めるが、ルートテーブルは読めない。
+
+```sh
+scripts/verify-env/limited-role-up.sh
+```
+
+表示された内容を `~/.aws/config` に足す。
+
+```ini
+[profile aop-verify-limited]
+role_arn = arn:aws:iam::<メンバーアカウント ID>:role/aop-verify-limited
+source_profile = <管理プロファイル>
+region = ap-northeast-1
+```
+
+このロールは管理アカウントを信頼するので、管理プロファイルから直接引き受けられる。作成直後は、引き受けられるようになるまで数秒かかることがある。
+
+## 6. 手動確認をする
+
+Phase 01 の手順 ([tasks/phase-01/plan.md](../tasks/phase-01/plan.md)) の 3 以降を、この環境で行う。期待する結果は次のとおり。
+
+```sh
+mise run run -- --profile aop-verify
+```
+
+| 手順 | 操作 | 期待する結果 |
+| --- | --- | --- |
+| 2 | 上部の表示を見る | プロファイル `aop-verify`、メンバーアカウントの ID、リージョンが出ている |
+| 3 | VPC、サブネット、ルートテーブルを順に開く | 件数と内容が §4 の表、および `aws ec2 describe-vpcs` などの結果と合う |
+| 3 | `aop-verify-main` で `Enter` | 詳細の Additional CIDRs に `10.81.0.0/16` |
+| 4 | サブネットで `/` の後に `private` | 2 行に絞られる。`aop public` なら 2 行、`日本語` なら 1 行 |
+| 5 | 日本語名のサブネットで `r` → Route table | メインルートテーブル (Name `-`、Main `yes`、Subnets `3`) へ移る。`Esc` で元の行に戻る |
+| 5 | `aop-verify-public-a` で `r` → Route table → `Enter` | `aop-verify-public-rt` の詳細に `0.0.0.0/0 -> igw-… (active)` |
+| 5 | VPC `aop-verify-main` で `r` | Subnets (6) と Route tables (3) が選べる |
+| 6 | `p` で別のリージョンに切り替える | 表示が入れ替わり、パンくずと絞り込みが初期化される |
+| 7 | `mise run run -- --profile aop-verify-limited` (§5 を行った場合) | サイドバーの Route Tables に `⚠`。開くと `Access denied: ec2:DescribeRouteTables`。VPC とサブネットは表示され、サブネットの Route Table 列は `-` |
+| 8 | 端末を 80 桁ほどに狭める | 表が崩れない。長い名前は `…` で省略され、CIDR は全文、AZ は末尾が残る |
+
+結果と気づきは [tasks/phase-01/lessons.md](../tasks/phase-01/lessons.md) に書く。
+
+## 7. 片付ける
+
+```sh
+scripts/verify-env/down.sh
+```
+
+タグ `aws-ops-pane:verify=network` の付いた VPC と、その中のサブネット・ルートテーブル・インターネットゲートウェイを削除する。§5 のロールがあれば、それも削除する。タグの無い VPC (デフォルト VPC など) には触れない。
+
+メンバーアカウントは残る。費用はかからないので、以降のフェーズの確認にも使い回すとよい。閉じる場合は管理アカウントで次を実行する。
+
+```sh
+aws organizations close-account --account-id <メンバーアカウント ID> --profile <管理プロファイル>
+```
+
+- 閉じたアカウントは 90 日間「停止」の状態で残り、その後に完全に削除される。
+- 一定期間に閉じられるアカウント数には上限がある。作っては閉じる使い方はしないこと。
+- 使ったメールアドレスは、完全に削除されるまで別のアカウントに使えない。
+
+`~/.aws/config` に足したプロファイルも、不要なら消す。
+
+## 8. スクリプトについて
+
+| スクリプト | 実行するアカウント | 内容 |
+| --- | --- | --- |
+| `create-member-account.sh` | 管理アカウント | メンバーアカウントの作成 |
+| `network-up.sh` | メンバーアカウント | 検証用のネットワークの作成 |
+| `limited-role-up.sh` | メンバーアカウント | 権限を絞ったロールの作成 |
+| `down.sh` | メンバーアカウント | 上の 2 つで作ったものの削除 |
+
+安全のための仕組み:
+
+- メンバーアカウント向けのスクリプトは、`EXPECTED_ACCOUNT_ID` と認証情報のアカウントが一致しないと動かない。
+- 変更の前に内容を表示して確認を求める (`ASSUME_YES=1` で省略できる)。
+- 削除の対象は、検証用のタグが付いた VPC の中だけ。
+
+確認の状況 (2026-11-17):
+
+- `network-up.sh`、`limited-role-up.sh`、`down.sh` は AWS Emulator 1.0.487 に対して実行し、作成・二重実行の拒否・アカウント不一致での停止・削除後に何も残らないことを確かめた。作成したリソースを本ツールで表示できることも確かめた。
+- `create-member-account.sh` は構文の確認だけで、どこに対しても実行していない。
+- **どのスクリプトも実 AWS では実行していない。** 最初の実行では、表示される内容を確かめながら進めること。

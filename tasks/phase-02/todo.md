@@ -17,7 +17,7 @@
 
 - [ ] **P2-09 列の選択と並べ替え**。列名を絞り込める選択ダイアログ ([03-tui-ux §3.10](../../docs/specs/03-tui-ux.md)。英語の列名とキーにも一致、`Space` で切り替え、`Enter` で適用、`Esc` で取り消し、`Ctrl+J` / `Ctrl+K` で移動)、状態ファイルへの保存と復元。要件: TUI-09、CFG-04
 - [ ] **P2-10 Markdown コピー**。`tui/markdown.py`、`tui/clipboard.py` (外部コマンドを優先し、無ければ OSC 52)、コピーのメニュー。EC2 リソースの ARN を組み立てる (Phase 01 では `Resource.arn` が空。パーティションは呼び出し元 ARN から得る)。要件: TUI-10
-- [ ] **P2-11 幅への適応**。サイドバーの自動折りたたみと `b`、狭い幅でのコンテキスト表示。要件: TUI-11
+- [ ] **P2-11 幅への適応**。サイドバーの自動折りたたみと `b`、狭い幅でのコンテキスト表示。幅が足りないときの列の扱いを見直す (いまは優先度の低い列から順に最小幅まで縮むため、列が多いと一斉に読みにくくなる。収まらない列を隠す方式を検討する)。要件: TUI-11
 - [ ] **P2-12 コマンドパレット**。種別の切り替え、主要コマンド。要件: TUI-12
 - [ ] **P2-13 スナップショットテストの採否**。`pytest-textual-snapshot` を Textual 8 で試し、採用するなら主要な画面のスナップショットを足す。結果を [03-tui-ux](../../docs/specs/03-tui-ux.md) と [09-dev-environment](../../docs/specs/09-dev-environment.md) に反映する
 
@@ -31,4 +31,5 @@
 
 - [ ] **P2-17 性能の実測**。500 件程度のリソースで、取得時間と一覧の操作感を測る。IAM ロールの取得時間も測る。リソース数が多いときに警告を出すかを決める。結果を `lessons.md` に書き、必要なら対策をタスクにする
 - [ ] **P2-18 AWS Emulator の結合テスト** (P1-15 で採用を決定)。先に Emulator を最新へ更新する (`sudo` が要るので利用者に確認)。起動手順、環境変数、`@pytest.mark.emulator` のテスト、mise のタスク。対象は [09-dev-environment §3.6](../../docs/specs/09-dev-environment.md) で WILL WORK の操作だけ (ENI と自己所有 AMI は外す)。Phase 02 で新たに使う `elbv2:DescribeTags` と IAM の詳細取得は、使う前に同じ手順で確認する。要件: DEV-07
+- [ ] **P2-20 検証用環境に Phase 02 のリソースを足す**。`scripts/verify-env/` に、EC2 インスタンス、ENI、EIP、EBS ボリューム、セキュリティグループ、インスタンスプロファイルと IAM ロール、ALB、リスナー、ルール、ターゲットグループを作るスクリプトと削除を足す。時間課金があるので、費用の目安と「確認が済んだらすぐ消す」ことを [docs/manual-verification.md](../../docs/manual-verification.md) に書く。AWS Emulator で通してから渡す
 - [ ] **P2-19 フェーズの締め**。完了条件の確認、手動確認の依頼、Phase 03 の `todo.md` の詳細化、ルートのターゲットになる種別を足すかどうかの判断 ([08-resource-catalog §6](../../docs/specs/08-resource-catalog.md))

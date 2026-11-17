@@ -80,3 +80,4 @@
   - `lessons.md` と `backlog.md` を見直し、Phase 02 の `todo.md` を詳細化する。
   - [../README.md](../README.md) の状態を更新する。
   - 前提: P1-01 - 15。
+  - 状況 (2026-11-17): 手動確認の手順 1 は済み。手順 3 以降は、検証用の環境 ([docs/manual-verification.md](../../docs/manual-verification.md)) を作ってから行う。

@@ -23,6 +23,7 @@ TUI 版の簡易 AWS マネジメントコンソール。ペイン表示で日�
 | [docs/design.md](docs/design.md) | 設計書: アーキテクチャ、データモデル、主要フロー、設計判断 |
 | [docs/specs/](docs/specs/README.md) | 機能別の仕様 (簡易 SDD) |
 | [tasks/](tasks/README.md) | フェーズごとの計画・タスク・バックログ・教訓 |
+| [docs/manual-verification.md](docs/manual-verification.md) | 実アカウントでの手動確認に使う、検証用アカウントとリソースの作り方 |
 | [AGENTS.md](AGENTS.md) | コーディングエージェント (と人間) 向けの作業ルール |
 
 ## 開発環境

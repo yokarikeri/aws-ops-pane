@@ -6,7 +6,7 @@
 
 | フェーズ | 主題 | 状態 |
 | --- | --- | --- |
-| [phase-01](phase-01/plan.md) | 基盤と閲覧 MVP (ネットワーク) | 進行中 (実装済み。残りは手動確認を含む P1-16) |
+| [phase-01](phase-01/plan.md) | 基盤と閲覧 MVP (ネットワーク) | 進行中 (実装済み。残りは P1-16 の手動確認の手順 3 以降。検証用の環境は [docs/manual-verification.md](../docs/manual-verification.md)) |
 | [phase-02](phase-02/plan.md) | 閲覧機能の完成 | 未着手 |
 | [phase-03](phase-03/plan.md) | 変更パイプラインと監査 | 未着手 |
 | [phase-04](phase-04/plan.md) | 変更対象の拡充と再現実行 | 未着手 |

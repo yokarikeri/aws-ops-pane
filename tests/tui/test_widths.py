@@ -42,7 +42,7 @@ def test_newlines_become_spaces() -> None:
 
 def test_natural_widths_are_used_when_they_fit() -> None:  # TUI-03
     specs = [WidthSpec(10, 6, 40, 100), WidthSpec(50, 6, 30, 50), WidthSpec(2, 6, 20, 10)]
-    assert allocate(specs, 200) == [10, 30, 6]  # clamped to max and min
+    assert allocate(specs, 200) == [10, 30, 2]  # capped at max; never padded up to min
 
 
 def test_low_priority_columns_shrink_first() -> None:  # TUI-03
@@ -55,6 +55,12 @@ def test_low_priority_columns_shrink_first() -> None:  # TUI-03
 def test_overflow_when_everything_is_at_minimum() -> None:  # TUI-03
     specs = [WidthSpec(20, 8, 40, 100), WidthSpec(20, 6, 40, 50)]
     assert allocate(specs, 5) == [8, 6]
+
+
+def test_minimum_never_exceeds_the_natural_width() -> None:  # TUI-03
+    specs = [WidthSpec(30, 8, 40, 100), WidthSpec(13, 18, 18, 80)]  # a CIDR column: min 18
+    assert allocate(specs, 30) == [17, 13]  # the CIDR keeps its 13 cells, the name shrinks
+    assert allocate(specs, 10) == [8, 13]
 
 
 def test_no_columns() -> None:

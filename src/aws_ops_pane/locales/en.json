@@ -28,7 +28,7 @@
   "col.main": "Main",
   "col.subnet_count": "Subnets",
   "col.route_count": "Routes",
-  "col.routes": "Routes",
+  "col.routes": "Route entries",
   "rel.vpc": "VPC",
   "rel.subnets": "Subnets",
   "rel.route_table": "Route table",

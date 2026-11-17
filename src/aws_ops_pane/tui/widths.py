@@ -58,17 +58,19 @@ def truncate(text: str, width: int, mode: Truncate = "end") -> str:
 def allocate(specs: Sequence[WidthSpec], available: int) -> list[int]:
     """Give each column a width so that the total fits ``available`` if possible.
 
-    Every column starts at its natural width (clamped to its bounds). While the total is
-    too wide, the lowest-priority column that can still shrink gives up space. If all
-    columns are at their minimum the result overflows and the table scrolls sideways.
+    Every column starts at its natural width, capped at its maximum. While the total is
+    too wide, the lowest-priority column that can still shrink gives up space, down to its
+    minimum (or its natural width, if that is smaller: a column is never padded). If all
+    columns are at their floor the result overflows and the table scrolls sideways.
     """
-    widths = [max(spec.min_width, min(spec.natural, spec.max_width)) for spec in specs]
+    widths = [min(spec.natural, spec.max_width) for spec in specs]
+    floors = [min(spec.min_width, width) for spec, width in zip(specs, widths, strict=True)]
     excess = sum(widths) - available
     order = sorted(range(len(specs)), key=lambda index: (specs[index].priority, -index))
     for index in order:
         if excess <= 0:
             break
-        give = min(excess, widths[index] - specs[index].min_width)
+        give = min(excess, widths[index] - floors[index])
         if give > 0:
             widths[index] -= give
             excess -= give
