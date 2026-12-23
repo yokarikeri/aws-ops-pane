@@ -9,6 +9,8 @@ TAG_KEY="aws-ops-pane:verify"
 TAG_VALUE="network"
 NAME_PREFIX="aop-verify"
 LIMITED_ROLE_NAME="aop-verify-limited"
+COMPUTE_TAG_VALUE="compute"
+WEB_ROLE_NAME="aop-verify-web"
 
 die() {
   echo "error: $*" >&2
@@ -59,6 +61,15 @@ tag_spec() {
     tags="{\"Key\":\"Name\",\"Value\":\"$2\"},$tags"
   fi
   printf '[{"ResourceType":"%s","Tags":[%s]}]' "$1" "$tags"
+}
+
+# Merge several tag_spec results: the CLI takes a single JSON array.
+tag_specs() {
+  local joined="" spec
+  for spec in "$@"; do
+    joined+="${joined:+,}${spec:1:-1}"
+  done
+  printf '[%s]' "$joined"
 }
 
 tag_filter() {

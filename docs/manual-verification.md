@@ -66,7 +66,7 @@ scripts/verify-env/create-member-account.sh
 注意:
 
 - **AWS Control Tower を使っている場合**、この方法で作ったアカウントは Control Tower に登録されない。統制の対象にしたいなら、Account Factory から作ること。スクリプトはランディングゾーンを検出すると、その旨を表示する。
-- アカウントは簡単には消せない。閉じる操作をしても、完了まで 90 日かかる (§7)。
+- アカウントは簡単には消せない。閉じる操作をしても、完了まで 90 日かかる (§8)。
 
 ## 3. プロファイルを足す
 
@@ -184,11 +184,34 @@ mise run run -- --profile aop-verify
 | 5 | VPC `aop-verify-main` で `r` | Subnets (6) と Route tables (3) が選べる |
 | 6 | `p` で別のリージョンに切り替える | 表示が入れ替わり、パンくずと絞り込みが初期化される |
 | 7 | `mise run run -- --profile aop-verify-limited` (§5 を行った場合) | サイドバーの Route Tables に `⚠`。開くと `Access denied: ec2:DescribeRouteTables`。Phase 02 で足した種別 (Security Groups など) も、このロールでは同じく `⚠` になる。VPC とサブネットは表示され、サブネットの Route Table 列は `-` |
-| 8 | 端末を 80 桁ほどに狭める | 表が崩れない。長い名前は `…` で省略され、CIDR は全文が出る。サブネットは列が多く収まらないので横スクロールになる (列の見直しは P2-11) |
+| 8 | 端末を 80 桁ほどに狭める | 表が崩れない。長い名前は `…` で省略され、CIDR は全文が出る。収まらない列は隠れ、件数の横に `hidden columns: 2` のように出る |
 
 結果と気づきは [tasks/phase-01/lessons.md](../tasks/phase-01/lessons.md) に書く。
 
-## 7. 片付ける
+## 7. EC2 とロードバランサーを確認する (課金あり)
+
+**作っている間は 1 時間あたり 0.07 ドルほどかかる。確認が済んだらすぐ消すこと。** §4 のネットワークが必要。
+
+```sh
+scripts/verify-env/compute-up.sh     # 作成 (数分)
+scripts/verify-env/compute-down.sh   # 削除 (数分)
+```
+
+すべてタグ `aws-ops-pane:verify=compute` を持つ。途中で失敗した場合も `compute-down.sh` で消せる。
+
+| 種別 | 内容 | 確かめたいこと |
+| --- | --- | --- |
+| インスタンス | `aop-verify-web-01`、`aop-verify-ウェブ-02` (t4g.nano) | サブネット、セキュリティグループ、ENI、ボリューム、AMI、インスタンスプロファイル、Elastic IP へたどれる |
+| EBS、EIP、ENI | アタッチ済みと未アタッチのボリューム、Elastic IP、未使用の ENI | アタッチ先。未使用のものは `-` |
+| AMI | `web-01` から作成したもの | 自己所有と、Amazon が所有する使用中の AMI だけが出る |
+| セキュリティグループ | ALB 用と Web 用 | ポート範囲、ICMP、グループの参照、説明 |
+| IAM | パス付きのロールとインスタンスプロファイル | 管理ポリシーとインラインポリシーが詳細に出る |
+| ALB | HTTP:80 に既定ルールとルール 3 つ (重み付き転送、リダイレクト、固定応答) | ALB Routing で経路と健全性が 1 行で分かる |
+| NLB | ALB をターゲットにする TCP:80 | ルールは出ない。ターゲットから ALB へたどれる |
+
+## 8. 片付ける
+
+§7 のリソースがあれば、先に `compute-down.sh` で消す。
 
 ```sh
 scripts/verify-env/down.sh
@@ -208,7 +231,7 @@ aws organizations close-account --account-id <メンバーアカウント ID> --
 
 `~/.aws/config` に足したプロファイルも、不要なら消す。
 
-## 8. スクリプトについて
+## 9. スクリプトについて
 
 | スクリプト | 実行するアカウント | 内容 |
 | --- | --- | --- |
@@ -216,15 +239,18 @@ aws organizations close-account --account-id <メンバーアカウント ID> --
 | `network-up.sh` | メンバーアカウント | 検証用のネットワークの作成 |
 | `limited-role-up.sh` | メンバーアカウント | 権限を絞ったロールの作成 |
 | `down.sh` | メンバーアカウント | 上の 2 つで作ったものの削除 |
+| `compute-up.sh` | メンバーアカウント | EC2 とロードバランサーの作成 (**課金あり**) |
+| `compute-down.sh` | メンバーアカウント | `compute-up.sh` で作ったものの削除 |
 
 安全のための仕組み:
 
 - メンバーアカウント向けのスクリプトは、`EXPECTED_ACCOUNT_ID` と認証情報のアカウントが一致しないと動かない。
 - 変更の前に内容を表示して確認を求める (`ASSUME_YES=1` で省略できる)。
-- 削除の対象は、検証用のタグが付いた VPC の中だけ。
+- `down.sh` の削除の対象は、検証用のタグが付いた VPC の中だけ。`compute-down.sh` の対象は、`compute` のタグが付いたリソースと、名前の決まった IAM ロールだけ。
 
 確認の状況 (2026-12-23 更新):
 
 - `network-up.sh`、`limited-role-up.sh`、`down.sh` は AWS Emulator 1.0.487 に対して実行し、作成・二重実行の拒否・アカウント不一致での停止・削除後に何も残らないことを確かめた。作成したリソースを本ツールで表示できることも確かめた。
 - `create-member-account.sh` は構文の確認だけで、どこに対しても実行していない。
 - `network-up.sh` と `limited-role-up.sh` は、利用者が実 AWS で実行して成功した。`down.sh` は実 AWS では未実行。最初の実行では、表示される内容を確かめながら進めること。
+- `compute-up.sh` と `compute-down.sh` は、検証用のメンバーアカウントで実行して成功した (2026-12-24)。作成に失敗した途中の状態からの削除と、削除後に何も残らないことも確かめた。AWS Emulator では実行していない。
