@@ -2,7 +2,7 @@
 # すべて省略できる。仕様は docs/specs/07-config.md。
 
 [ui]
-language = "en"                         # en (ja は Phase 02 で追加)
+language = "en"                         # en | ja
 timezone = "Asia/Tokyo"                 # IANA 名、または "local"
 datetime_format = "%Y-%m-%d %a %H:%M"   # strftime 形式。%a は表示言語の曜日
 theme = "textual-dark"                  # Textual の組み込みテーマ名
