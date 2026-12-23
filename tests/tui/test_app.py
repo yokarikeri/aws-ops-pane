@@ -541,3 +541,22 @@ async def test_end_to_end_with_real_services_and_moto(aws_config: Path) -> None:
 def make_app_with_real_services() -> OpsPaneApp:
     services = AwsServices(Settings(), registry)
     return OpsPaneApp(services, Startup("static", TEST_REGION, "en", "UTC", read_only=False))
+
+
+async def test_context_bar_keeps_the_essentials_when_narrow() -> None:  # CTX-05, CTX-09
+    app = make_app(FakeServices(), read_only=True)
+    async with app.run_test(size=(110, 24)) as pilot:
+        await settle(app, pilot)
+        wide = static_text(app, "#context-bar")
+        assert "aws-ops-pane" in wide and "⟳" in wide and "UTC" in wide
+        for width in (80, 60, 50):
+            await pilot.resize_terminal(width, 24)
+            await settle(app, pilot)
+            bar = static_text(app, "#context-bar")
+            assert cell_len(bar) <= width - 2  # padding
+            for essential in ("dev", "123456789012", "ap-northeast-1", "READ-ONLY"):
+                assert essential in bar
+            assert "aws-ops-pane" not in bar
+        await pilot.resize_terminal(110, 24)
+        await settle(app, pilot)
+        assert static_text(app, "#context-bar") == wide

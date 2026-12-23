@@ -184,7 +184,7 @@ mise run run -- --profile aop-verify
 | 5 | VPC `aop-verify-main` で `r` | Subnets (6) と Route tables (3) が選べる |
 | 6 | `p` で別のリージョンに切り替える | 表示が入れ替わり、パンくずと絞り込みが初期化される |
 | 7 | `mise run run -- --profile aop-verify-limited` (§5 を行った場合) | サイドバーの Route Tables に `⚠`。開くと `Access denied: ec2:DescribeRouteTables`。VPC とサブネットは表示され、サブネットの Route Table 列は `-` |
-| 8 | 端末を 80 桁ほどに狭める | 表が崩れない。長い名前は `…` で省略され、CIDR は全文、AZ は末尾が残る |
+| 8 | 端末を 80 桁ほどに狭める | 表が崩れない。長い名前は `…` で省略され、CIDR は全文が出る。サブネットは列が多く収まらないので横スクロールになる (列の見直しは P2-11) |
 
 結果と気づきは [tasks/phase-01/lessons.md](../tasks/phase-01/lessons.md) に書く。
 
@@ -223,8 +223,8 @@ aws organizations close-account --account-id <メンバーアカウント ID> --
 - 変更の前に内容を表示して確認を求める (`ASSUME_YES=1` で省略できる)。
 - 削除の対象は、検証用のタグが付いた VPC の中だけ。
 
-確認の状況 (2026-11-17):
+確認の状況 (2026-12-23 更新):
 
 - `network-up.sh`、`limited-role-up.sh`、`down.sh` は AWS Emulator 1.0.487 に対して実行し、作成・二重実行の拒否・アカウント不一致での停止・削除後に何も残らないことを確かめた。作成したリソースを本ツールで表示できることも確かめた。
 - `create-member-account.sh` は構文の確認だけで、どこに対しても実行していない。
-- **どのスクリプトも実 AWS では実行していない。** 最初の実行では、表示される内容を確かめながら進めること。
+- `network-up.sh` と `limited-role-up.sh` は、利用者が実 AWS で実行して成功した。`down.sh` は実 AWS では未実行。最初の実行では、表示される内容を確かめながら進めること。

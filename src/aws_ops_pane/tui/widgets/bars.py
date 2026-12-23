@@ -3,6 +3,8 @@
 from collections.abc import Iterable
 from datetime import datetime
 
+from rich.cells import cell_len
+from textual import events
 from textual.binding import Binding, BindingType
 from textual.widgets import Static
 
@@ -14,10 +16,18 @@ SEPARATOR = " │ "
 
 
 def context_text(
-    context: AwsContext | None, *, loading: bool = False, fetched_at: datetime | None = None
+    context: AwsContext | None,
+    *,
+    loading: bool = False,
+    fetched_at: datetime | None = None,
+    width: int | None = None,
 ) -> str:
-    """Profile, account and region are always visible (CTX-05)."""
-    parts = [t("app.title")]
+    """Profile, account, region and the marks are always kept (CTX-05, CTX-09).
+
+    The rest is dropped, least important first, until the text fits in `width` cells.
+    """
+    title = t("app.title")
+    parts = [title]
     if context is None:
         parts.append(t("context.none"))
     else:
@@ -29,17 +39,30 @@ def context_text(
             parts.append(t("context.read_only"))
         if context.protected:
             parts.append(t("context.protected"))
-    parts.append(tz_label())
+    zone = tz_label()
+    parts.append(zone)
+    status = ""
     if loading:
-        parts.append(t("status.loading"))
+        status = t("status.loading")
     elif fetched_at is not None:
-        parts.append("⟳ " + fmt_dt(fetched_at))
+        status = "⟳ " + fmt_dt(fetched_at)
+    if status:
+        parts.append(status)
+    if width is not None:
+        for optional in (title, status, zone):
+            if cell_len(SEPARATOR.join(parts)) <= width:
+                break
+            if optional:
+                parts.remove(optional)
     return SEPARATOR.join(parts)
 
 
 class ContextBar(Static):
     def __init__(self, *, id: str | None = None) -> None:
         super().__init__(context_text(None), id=id, markup=False)
+        self._shown_context: AwsContext | None = None
+        self._shown_loading = False
+        self._shown_fetched_at: datetime | None = None
 
     def show(
         self,
@@ -48,7 +71,23 @@ class ContextBar(Static):
         loading: bool = False,
         fetched_at: datetime | None = None,
     ) -> None:
-        self.update(context_text(context, loading=loading, fetched_at=fetched_at))
+        self._shown_context = context
+        self._shown_loading = loading
+        self._shown_fetched_at = fetched_at
+        self._refit()
+
+    def on_resize(self, _event: events.Resize) -> None:
+        self._refit()
+
+    def _refit(self) -> None:
+        self.update(
+            context_text(
+                self._shown_context,
+                loading=self._shown_loading,
+                fetched_at=self._shown_fetched_at,
+                width=self.content_size.width or None,  # 0 before the first layout
+            )
+        )
 
 
 def described(bindings: Iterable[BindingType]) -> list[Binding]:
