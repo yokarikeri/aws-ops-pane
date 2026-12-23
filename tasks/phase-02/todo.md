@@ -44,5 +44,5 @@
 - [ ] **P2-18 AWS Emulator の結合テスト** (P1-15 で採用を決定)。先に Emulator を最新へ更新する (`sudo` が要るので利用者に確認)。起動手順、環境変数、`@pytest.mark.emulator` のテスト、mise のタスク。対象は [09-dev-environment §3.6](../../docs/specs/09-dev-environment.md) で WILL WORK の操作だけ (ENI と自己所有 AMI は外す)。Phase 02 で新たに使う `elbv2:DescribeTags` と IAM の詳細取得は、使う前に同じ手順で確認する。要件: DEV-07
 - [ ] **P2-20 検証用環境に Phase 02 のリソースを足す**。`scripts/verify-env/` に、EC2 インスタンス、ENI、EIP、EBS ボリューム、セキュリティグループ、インスタンスプロファイルと IAM ロール、ALB、リスナー、ルール、ターゲットグループを作るスクリプトと削除を足す。時間課金があるので、費用の目安と「確認が済んだらすぐ消す」ことを [docs/manual-verification.md](../../docs/manual-verification.md) に書く。AWS Emulator で通してから渡す
 - [ ] **P2-21 取得中の終了**。進行中の API 呼び出しを待たずにプロセスを終える方法を決めて実装する (Phase 01 のバックログから)。要件: RES-06
-- [ ] **P2-22 関連の表示の改善**。リフレッシュ時に、関連ジャンプ先の絞り込み対象 (キーの集合) を引き直す。関連メニューの名前を並べ替える (いまは順序が不定に見える)。要件: TUI-06、RES-08
+- [x] **P2-22 関連の表示の改善**。リフレッシュ時に、関連ジャンプ先の絞り込み対象 (キーの集合) を引き直す。関連メニューの名前を並べ替える (いまは順序が不定に見える)。要件: TUI-06、RES-08
 - [ ] **P2-19 フェーズの締め**。完了条件の確認、手動確認の依頼、Phase 03 の `todo.md` の詳細化、ルートのターゲットになる種別を足すかどうかの判断 ([08-resource-catalog §6](../../docs/specs/08-resource-catalog.md))

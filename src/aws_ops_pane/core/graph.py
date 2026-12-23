@@ -100,5 +100,9 @@ class ResourceGraph:
         res = self.get(key)
         return res.label if res is not None else key.id
 
+    def by_name(self, refs: Iterable[Ref]) -> list[Ref]:
+        """``refs`` in the order of the names people see."""
+        return sorted(refs, key=lambda ref: (self.display_name(ref.key).casefold(), ref.key))
+
     def total(self) -> int:
         return sum(len(bucket) for bucket in self._by_type.values())

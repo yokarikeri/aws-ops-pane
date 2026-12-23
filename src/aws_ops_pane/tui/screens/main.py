@@ -179,6 +179,7 @@ class MainScreen(Screen[None]):
         """Swap in a complete graph, keeping view, filter, sort and cursor (RES-08)."""
         self._graph = graph
         self._loading = False
+        self._nav.update_related(self._refresh_related)
         for view in self._views.values():
             self.update_status(view.row_type, graph.status(view.row_type))
         if self._nav.current is None and self._views:
@@ -391,7 +392,7 @@ class MainScreen(Screen[None]):
         items: list[PickerItem] = []
         for relation, refs in sorted(self._graph.refs(key).items()):
             for type_id in dict.fromkeys(ref.key.type_id for ref in refs):
-                members = [ref for ref in refs if ref.key.type_id == type_id]
+                members = self._graph.by_name(ref for ref in refs if ref.key.type_id == type_id)
                 resolved = [ref for ref in members if ref.resolved]
                 names = ", ".join(self._graph.display_name(ref.key) for ref in members)
                 label = f"{t(f'rel.{relation}')} ({len(members)})  {names}"
@@ -408,6 +409,26 @@ class MainScreen(Screen[None]):
                 )
         return items
 
+    @staticmethod
+    def _related_keys(
+        graph: ResourceGraph, origin: ResourceKey, relation: str, type_id: str
+    ) -> frozenset[ResourceKey]:
+        return frozenset(
+            ref.key
+            for ref in graph.refs(origin).get(relation, ())
+            if ref.resolved and ref.key.type_id == type_id
+        )
+
+    def _refresh_related(self, state: ViewState, related: RelatedFilter) -> RelatedFilter:
+        """Follow the relation again in the new graph (TUI-06, RES-08)."""
+        graph, origin = self._graph, related.origin
+        if graph is None or not graph.is_loaded(origin.type_id):
+            return related
+        type_id = self._views[state.view_id].row_type
+        label = graph.display_name(origin) if graph.get(origin) else related.origin_label
+        keys = self._related_keys(graph, origin, related.relation, type_id)
+        return replace(related, origin_label=label, keys=keys)
+
     def _view_for(self, type_id: str) -> ViewDef | None:
         return self._views.get(type_id)
 
@@ -416,11 +437,7 @@ class MainScreen(Screen[None]):
         if self._graph is None:
             return
         view = self._view_for(request.type_id)
-        keys = frozenset(
-            ref.key
-            for ref in self._graph.refs(request.origin).get(request.relation, ())
-            if ref.resolved and ref.key.type_id == request.type_id
-        )
+        keys = self._related_keys(self._graph, request.origin, request.relation, request.type_id)
         if view is None or not keys:
             self.app.notify(t("related.none"))
             return

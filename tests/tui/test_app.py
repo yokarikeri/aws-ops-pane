@@ -181,8 +181,8 @@ async def test_detail_tabs_and_jump_from_related_tab() -> None:  # TUI-05, TUI-0
         await pilot.pause()
         related = detail.query_one("#detail-related", OptionList)
         labels = [str(related.get_option_at_index(i).prompt) for i in range(related.option_count)]
-        assert labels == ["Subnets (2)", "  public-a  (subnet-a)", "  private-b  (subnet-b)"]
-        await pilot.press("down", "enter")  # private-b
+        assert labels == ["Subnets (2)", "  private-b  (subnet-b)", "  public-a  (subnet-a)"]
+        await pilot.press("enter")  # private-b
         await pilot.pause()
         assert on_main(app)
         assert static_text(app, "#breadcrumb") == crumbs("VPCs", "main", "Subnets")
@@ -739,3 +739,49 @@ async def test_types_without_lazy_details_do_not_call_aws() -> None:  # RES-09
         await pilot.press("enter")
         await settle(app, pilot)
         assert services.enriched == []
+
+
+async def test_refresh_follows_the_relation_again() -> None:  # TUI-06, RES-08
+    def changed(reg: AdapterRegistry) -> ResourceGraph:
+        """One more subnet in the VPC, which has a new name."""
+        graph = network_graph(reg)
+        vpc = make_resource("t.vpc", "vpc-1", {"CidrBlock": "10.0.0.0/16"}, name="renamed")
+        graph.add("t.vpc", [vpc])
+        graph.add("t.subnet", [make_resource("t.subnet", "subnet-new", {"VpcId": "vpc-1"})])
+        graph.link(reg.relations_for)
+        return graph
+
+    def without_vpc(reg: AdapterRegistry, state: LoadState) -> ResourceGraph:
+        full, graph = network_graph(reg), ResourceGraph()
+        graph.add("t.subnet", full.resources("t.subnet"))
+        graph.set_status("t.subnet", full.status("t.subnet"))
+        graph.set_status("t.vpc", LoadStatus(state))
+        graph.link(reg.relations_for)
+        return graph
+
+    services = FakeServices()
+    app = make_app(services)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        await pilot.press("j", "r", "enter")  # VPC "main" -> its subnets
+        await settle(app, pilot)
+        assert set(row_ids(app)) == {"subnet-a", "subnet-b"}
+
+        services.graph_factory = changed
+        await pilot.press("ctrl+r")
+        await settle(app, pilot)
+        both = {"subnet-a", "subnet-b", "subnet-new"}
+        assert set(row_ids(app)) == both
+        assert static_text(app, "#breadcrumb") == crumbs("VPCs", "renamed", "Subnets")
+
+        # the VPCs could not be read this time: keep what is known
+        services.graph_factory = lambda reg: without_vpc(reg, LoadState.DENIED)
+        await pilot.press("ctrl+r")
+        await settle(app, pilot)
+        assert set(row_ids(app)) == {"subnet-a", "subnet-b"}  # the third is gone
+
+        # the VPC has been deleted
+        services.graph_factory = lambda reg: without_vpc(reg, LoadState.OK)
+        await pilot.press("ctrl+r")
+        await settle(app, pilot)
+        assert row_ids(app) == []

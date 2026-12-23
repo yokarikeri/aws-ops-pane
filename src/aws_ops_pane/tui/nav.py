@@ -1,6 +1,7 @@
 """Navigation stack for related-resource jumps (docs/specs/03-tui-ux.md §3.5)."""
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 
 from aws_ops_pane.core.model import ResourceKey
 from aws_ops_pane.core.view import SortDirection
@@ -56,6 +57,13 @@ class NavStack:
         if not self._states:
             raise IndexError("navigation stack is empty")
         self._states[-1] = state
+
+    def update_related(self, update: Callable[[ViewState, RelatedFilter], RelatedFilter]) -> None:
+        """Recompute the related filter of every step that has one (after a refresh)."""
+        self._states = [
+            replace(state, related=update(state, state.related)) if state.related else state
+            for state in self._states
+        ]
 
     def pop(self) -> ViewState | None:
         """Go back one step. Returns the state now current, or None at the root."""

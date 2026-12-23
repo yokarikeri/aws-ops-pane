@@ -166,7 +166,7 @@ class DetailScreen(Screen[JumpRequest | None]):
         if not refs:
             return [Option(t("related.none"), disabled=True)]
         for relation in sorted(refs):
-            members = refs[relation]
+            members = self._graph.by_name(refs[relation])
             options.append(Option(f"{t(f'rel.{relation}')} ({len(members)})", disabled=True))
             for ref in members:
                 jumpable = ref.resolved and ref.key.type_id in self._jumpable_types
