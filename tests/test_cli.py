@@ -15,9 +15,14 @@ from tests.conftest import TEST_REGION
 
 @pytest.fixture
 def launched(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[OpsPaneApp]]:
-    """Replace ``App.run`` so that main() builds the app without starting a terminal UI."""
+    """Replace the runner so that main() builds the app without starting a terminal UI."""
     apps: list[OpsPaneApp] = []
-    monkeypatch.setattr(OpsPaneApp, "run", lambda self: apps.append(self))
+
+    def run(app: OpsPaneApp) -> int:
+        apps.append(app)
+        return 0
+
+    monkeypatch.setattr("aws_ops_pane.tui.runner.run", run)
     handlers = logging.getLogger().handlers[:]
     yield apps
     for handler in logging.getLogger().handlers:

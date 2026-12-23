@@ -87,10 +87,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     from aws_ops_pane import resources  # noqa: F401  (registers the adapters)
     from aws_ops_pane.core.registry import registry
     from aws_ops_pane.tui.app import OpsPaneApp
+    from aws_ops_pane.tui.runner import run
     from aws_ops_pane.tui.services import AwsServices
 
-    OpsPaneApp(AwsServices(settings, registry), startup).run()
-    return 0
+    return run(OpsPaneApp(AwsServices(settings, registry), startup))
 
 
 if __name__ == "__main__":
