@@ -16,6 +16,8 @@ ADAPTER_MODULES = (
     "aws_ops_pane.resources.ec2.instance",
     "aws_ops_pane.resources.ec2.image",
     "aws_ops_pane.resources.ec2.volume",
+    "aws_ops_pane.resources.iam.instance_profile",
+    "aws_ops_pane.resources.iam.role",
 )
 
 for _module in ADAPTER_MODULES:

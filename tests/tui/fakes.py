@@ -48,6 +48,7 @@ class FakeServices:
         self.login_exit_code = 0
         self.connects: list[tuple[str, str, bool]] = []
         self.loads = 0
+        self.previous: list[ResourceGraph | None] = []
         self.logins: list[LoginCommand] = []
         self.state = AppState()
 
@@ -92,8 +93,10 @@ class FakeServices:
         connection: Connection,
         on_status: StatusCallback,
         is_cancelled: Callable[[], bool],
+        previous: ResourceGraph | None = None,
     ) -> ResourceGraph:
         self.loads += 1
+        self.previous.append(previous)
         if self.load_error is not None:
             raise self.load_error
         graph = self.graph_factory(self._registry)

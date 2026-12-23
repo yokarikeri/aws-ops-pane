@@ -103,7 +103,7 @@
 
 ### 3.3 コンピュート
 
-サイドバーでは、ENI と Elastic IP を Network に、残りを Compute に置く。
+サイドバーでは、ENI と Elastic IP を Network に、残りを Compute に、インスタンスプロファイルと IAM ロールを IAM に置く。
 
 #### `ec2.instance` — EC2 インスタンス
 

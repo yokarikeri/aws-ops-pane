@@ -10,7 +10,7 @@ from textual.app import App, SuspendNotSupported
 from textual.binding import Binding, BindingType
 from textual.worker import get_current_worker
 
-from aws_ops_pane.aws.context import LoginCommand, ProfileInfo
+from aws_ops_pane.aws.context import AwsContext, LoginCommand, ProfileInfo
 from aws_ops_pane.config.startup import Startup
 from aws_ops_pane.config.state import AppState
 from aws_ops_pane.core.errors import AppError, AuthExpiredError, LoadCancelledError
@@ -48,6 +48,8 @@ class OpsPaneApp(App[None]):
             default_views(services.registry), services.registry, extra_bindings=self.BINDINGS
         )
         self._connection: Connection | None = None
+        self._last_load: tuple[AwsContext, ResourceGraph] | None = None
+        """The last complete graph, whose global types survive a region switch."""
         self._generation = 0
 
     # ------------------------------------------------------------------ lifecycle
@@ -135,7 +137,14 @@ class OpsPaneApp(App[None]):
             state.last_context.region = connection.context.region
 
         self._update_state(remember)
-        self._load(connection, generation)
+        previous = None
+        if self._last_load is not None:
+            context, graph = self._last_load
+            if context.same_caller(connection.context) and (
+                context.region != connection.context.region
+            ):
+                previous = graph
+        self._load(connection, generation, previous)
 
     def _update_state(self, change: Callable[[AppState], None]) -> None:
         """Read, change and write the state file. Failing to save is not fatal (CFG-04)."""
@@ -155,14 +164,16 @@ class OpsPaneApp(App[None]):
     # ------------------------------------------------------------------ loading
 
     @work(thread=True, exclusive=True, group="load")
-    def _load(self, connection: Connection, generation: int) -> None:
+    def _load(
+        self, connection: Connection, generation: int, previous: ResourceGraph | None = None
+    ) -> None:
         worker = get_current_worker()
 
         def on_status(type_id: str, status: LoadStatus) -> None:
             self._ui(self._status_changed, type_id, status, generation)
 
         try:
-            graph = self.services.load(connection, on_status, lambda: worker.is_cancelled)
+            graph = self.services.load(connection, on_status, lambda: worker.is_cancelled, previous)
         except LoadCancelledError:
             return
         except AuthExpiredError:
@@ -170,14 +181,15 @@ class OpsPaneApp(App[None]):
         except AppError as exc:
             self._ui(self._load_failed, str(exc), generation)
         else:
-            self._ui(self._loaded, graph, generation)
+            self._ui(self._loaded, graph, connection.context, generation)
 
     def _status_changed(self, type_id: str, status: LoadStatus, generation: int) -> None:
         if generation == self._generation:
             self._main.update_status(type_id, status)
 
-    def _loaded(self, graph: ResourceGraph, generation: int) -> None:
+    def _loaded(self, graph: ResourceGraph, context: AwsContext, generation: int) -> None:
         if generation == self._generation:
+            self._last_load = (context, graph)
             self._main.set_graph(graph)
 
     def _load_failed(self, message: str, generation: int) -> None:

@@ -45,6 +45,7 @@ class Services(Protocol):
         connection: Connection,
         on_status: StatusCallback,
         is_cancelled: Callable[[], bool],
+        previous: ResourceGraph | None = None,
     ) -> ResourceGraph: ...
 
     def login_command(self, profile: ProfileInfo) -> LoginCommand | None: ...
@@ -89,6 +90,7 @@ class AwsServices:
         connection: Connection,
         on_status: StatusCallback,
         is_cancelled: Callable[[], bool],
+        previous: ResourceGraph | None = None,
     ) -> ResourceGraph:
         if connection.clients is None:
             raise ValueError("connection has no clients")
@@ -99,6 +101,7 @@ class AwsServices:
             max_workers=self._settings.aws.max_concurrency,
             on_status=on_status,
             is_cancelled=is_cancelled,
+            previous=previous,
         )
 
     def login_command(self, profile: ProfileInfo) -> LoginCommand | None:

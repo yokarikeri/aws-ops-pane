@@ -680,3 +680,18 @@ async def test_detail_shows_the_tables_of_the_adapter() -> None:  # TUI-05, CAT-
         assert any(line.split() == ["tcp", "443", "192.0.2.0/24", "-"] for line in lines), (
             "\n".join(lines)
         )
+
+
+async def test_only_a_region_switch_hands_over_the_previous_graph() -> None:  # CTX-08
+    services = FakeServices()
+    app = make_app(services)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        first = app.main.graph
+        app.open_context("dev", "us-east-1")
+        await settle(app, pilot)
+        await pilot.press("ctrl+r")
+        await settle(app, pilot)
+        app.open_context("static-no-region", "eu-west-1")
+        await settle(app, pilot)
+        assert services.previous == [None, first, None, None]

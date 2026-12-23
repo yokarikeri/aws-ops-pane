@@ -57,6 +57,14 @@ class AwsContext:
     protected: bool = False
     read_only: bool = False
 
+    def same_caller(self, other: AwsContext) -> bool:
+        """Whether global resources look the same from both contexts."""
+        return (self.profile, self.account_id, self.caller_arn) == (
+            other.profile,
+            other.account_id,
+            other.caller_arn,
+        )
+
     @property
     def account_label(self) -> str | None:
         return self.account_name or self.account_alias

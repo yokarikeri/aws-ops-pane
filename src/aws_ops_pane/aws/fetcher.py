@@ -8,7 +8,7 @@ from typing import Any
 from aws_ops_pane.aws.clients import ClientFactory
 from aws_ops_pane.aws.context import AwsContext
 from aws_ops_pane.aws.errors import map_exception
-from aws_ops_pane.core.adapter import ResourceAdapter
+from aws_ops_pane.core.adapter import ResourceAdapter, Scope
 from aws_ops_pane.core.errors import (
     AccessDeniedError,
     AppError,
@@ -87,11 +87,14 @@ def load_graph(
     max_workers: int = 8,
     on_status: StatusCallback | None = None,
     is_cancelled: Callable[[], bool] | None = None,
+    previous: ResourceGraph | None = None,
 ) -> ResourceGraph:
     """Fetch every registered type and link the result.
 
     A failing type is isolated (RES-07): it gets a ``denied`` / ``error`` status and the
     others still load. An expired session aborts the whole load with ``AuthExpiredError``.
+    Global types that ``previous`` (a graph of the same caller in another region) already
+    holds are taken from it instead of being fetched again.
     """
     graph = ResourceGraph()
     loaded: dict[str, list[Resource]] = {}
@@ -112,6 +115,16 @@ def load_graph(
             check_cancelled()
             futures: dict[Future[list[Resource]], ResourceAdapter] = {}
             for adapter in stage:
+                if (
+                    previous is not None
+                    and adapter.scope is Scope.GLOBAL
+                    and previous.is_loaded(adapter.type_id)
+                ):
+                    kept = list(previous.resources(adapter.type_id))
+                    loaded[adapter.type_id] = kept
+                    graph.add(adapter.type_id, kept)
+                    publish(adapter.type_id, previous.status(adapter.type_id))
+                    continue
                 failed = next(
                     (dep for dep in adapter.depends_on if graph.status(dep).state != LoadState.OK),
                     None,
