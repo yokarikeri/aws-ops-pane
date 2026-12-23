@@ -24,6 +24,7 @@ dev = [
     "pytest-asyncio>=1.5",
     "moto[ec2,elbv2,iam,sts]>=5.2",
     "textual-dev>=1.8",
+    "pytest-xdist>=3.9.0",
 ]
 
 [build-system]

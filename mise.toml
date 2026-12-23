@@ -42,7 +42,7 @@ run = "uv run mypy"
 
 [tasks.test]
 description = "テストを実行する (実 AWS・エミュレーター不要)"
-run = "uv run pytest"
+run = "uv run pytest -n 4"
 
 [tasks.check]
 description = "品質ゲート: lint + typecheck + test (コミット前に必ず通す)"
