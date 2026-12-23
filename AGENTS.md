@@ -66,12 +66,12 @@
 
 ## 安全ルール (必ず守る)
 
-- **実 AWS に対して変更系 API を実行しない。** 開発・テストでの AWS 呼び出しは moto、botocore `Stubber`、AWS Emulator に限る。実アカウントでの動作確認はユーザーが行う。
+- **実 AWS に対して変更系 API を実行しない。** 開発・テストでの AWS 呼び出しは moto、botocore `Stubber`、AWS Emulator に限る。例外として、検証用メンバーアカウントでは、検証に必要なリソースの作成・変更・削除をエージェントが行ってよい (2026-12-23 にユーザーが許可)。実行前に `aws sts get-caller-identity` でアカウントを確かめ、課金のあるリソースは確認が済んだらすぐ消す。管理アカウント、組織、IAM Identity Center の変更は含まない。
 - AWS Emulator を使う前に `aws sts get-caller-identity` がアカウント `000000000000` を返すことを確認する。それ以外なら実 AWS に向いているので中止する。
 - TLS 検証を無効化しない (`verify=False`、`--no-verify-ssl` は禁止)。
 - 実在のアカウント ID、ARN、プロファイル名、SSO セッション名、認証情報をコード・テスト・ドキュメント・コミットに含めない。例示には `123456789012` と架空の名前を使う。
 - `.aws-emulator/` と監査ディレクトリの中身をコミットしない。
-- `scripts/verify-env/` は、ユーザーが実アカウントに手動確認用のリソースを作るためのもの ([docs/manual-verification.md](docs/manual-verification.md))。エージェントが実行してよい相手は AWS Emulator だけ。
+- `scripts/verify-env/` は、ユーザーが実アカウントに手動確認用のリソースを作るためのもの ([docs/manual-verification.md](docs/manual-verification.md))。エージェントが実行してよい相手は、AWS Emulator と検証用メンバーアカウントだけ (`create-member-account.sh` は管理アカウントを変更するので除く)。
 - AWS Emulator の更新は、`scripts/update-aws-emulator.sh` で行ってよい (2026-11-17 にユーザーが許可)。`sudo` がパスワードを求める環境では実行できないので、その場合はユーザーに依頼する。
 
 ## コーディング規約
