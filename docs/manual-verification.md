@@ -183,7 +183,7 @@ mise run run -- --profile aop-verify
 | 5 | `aop-verify-public-a` で `r` → Route table → `Enter` | `aop-verify-public-rt` の詳細に `0.0.0.0/0 -> igw-… (active)` |
 | 5 | VPC `aop-verify-main` で `r` | Subnets (6) と Route tables (3) が選べる |
 | 6 | `p` で別のリージョンに切り替える | 表示が入れ替わり、パンくずと絞り込みが初期化される |
-| 7 | `mise run run -- --profile aop-verify-limited` (§5 を行った場合) | サイドバーの Route Tables に `⚠`。開くと `Access denied: ec2:DescribeRouteTables`。VPC とサブネットは表示され、サブネットの Route Table 列は `-` |
+| 7 | `mise run run -- --profile aop-verify-limited` (§5 を行った場合) | サイドバーの Route Tables に `⚠`。開くと `Access denied: ec2:DescribeRouteTables`。Phase 02 で足した種別 (Security Groups など) も、このロールでは同じく `⚠` になる。VPC とサブネットは表示され、サブネットの Route Table 列は `-` |
 | 8 | 端末を 80 桁ほどに狭める | 表が崩れない。長い名前は `…` で省略され、CIDR は全文が出る。サブネットは列が多く収まらないので横スクロールになる (列の見直しは P2-11) |
 
 結果と気づきは [tasks/phase-01/lessons.md](../tasks/phase-01/lessons.md) に書く。

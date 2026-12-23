@@ -10,6 +10,7 @@ ADAPTER_MODULES = (
     "aws_ops_pane.resources.ec2.vpc",
     "aws_ops_pane.resources.ec2.subnet",
     "aws_ops_pane.resources.ec2.route_table",
+    "aws_ops_pane.resources.ec2.security_group",
 )
 
 for _module in ADAPTER_MODULES:

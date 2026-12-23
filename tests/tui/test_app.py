@@ -658,3 +658,25 @@ async def test_key_hints_drop_the_least_important_first() -> None:  # TUI-11
             assert cell_len(hints) <= width - 2
             assert "? Help" in hints and "/ Filter" in hints
             assert "q Quit" not in hints
+
+
+async def test_detail_shows_the_tables_of_the_adapter() -> None:  # TUI-05, CAT-02
+    adapter = registry.get("ec2.security-group")
+    assert adapter is not None
+    rule = {"IpProtocol": "tcp", "FromPort": 443, "ToPort": 443}
+    raw = {"IpPermissions": [{**rule, "IpRanges": [{"CidrIp": "192.0.2.0/24"}]}]}
+    res = make_resource("ec2.security-group", "sg-1", raw, name="web")
+    graph = ResourceGraph()
+    app = make_app(FakeServices())
+    async with app.run_test(size=(80, 40)) as pilot:
+        await settle(app, pilot)
+        tables = adapter.detail_tables(res, graph)
+        app.push_screen(DetailScreen(res, adapter.detail_fields(res), graph, frozenset(), tables))
+        await settle(app, pilot)
+        titles = [text_of(item) for item in app.screen.query(".detail-table-title").results(Static)]
+        assert titles == ["Inbound rules (1)", "Outbound rules (0)"]
+        assert len(app.screen.query(".detail-table")) == 1  # nothing to draw for no rows
+        lines = ["".join(s.text for s in strip) for strip in app.screen._compositor.render_strips()]
+        assert any(line.split() == ["tcp", "443", "192.0.2.0/24", "-"] for line in lines), (
+            "\n".join(lines)
+        )

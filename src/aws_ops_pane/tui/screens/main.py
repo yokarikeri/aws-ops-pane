@@ -354,7 +354,13 @@ class MainScreen(Screen[None]):
         if res is None or adapter is None:
             return
         jumpable = frozenset(view.row_type for view in self._views.values())
-        screen = DetailScreen(res, adapter.detail_fields(res), self._graph, jumpable)
+        screen = DetailScreen(
+            res,
+            adapter.detail_fields(res),
+            self._graph,
+            jumpable,
+            adapter.detail_tables(res, self._graph),
+        )
         self.app.push_screen(screen, self._on_detail_closed)
 
     def _on_detail_closed(self, request: JumpRequest | None) -> None:

@@ -82,6 +82,17 @@ class RelationDef:
         return ids
 
 
+@dataclass(frozen=True, slots=True)
+class DetailTable:
+    """A table on the detail overview, for things repeated inside one resource."""
+
+    title: str
+    """i18n key."""
+    headers: tuple[str, ...]
+    """i18n keys."""
+    rows: tuple[tuple[str, ...], ...]
+
+
 class FetchContext(Protocol):
     """What an adapter may use while fetching. Implemented in the ``aws`` layer."""
 
@@ -122,6 +133,10 @@ class ResourceAdapter(ABC):
     def detail_fields(self, res: Resource) -> Sequence[ColumnDef]:
         """Fields shown on the detail overview. Defaults to every column."""
         return self.columns
+
+    def detail_tables(self, res: Resource, graph: ResourceGraph) -> Sequence[DetailTable]:
+        """Tables shown below the fields on the detail overview."""
+        return ()
 
 
 # --------------------------------------------------------------------------- column helpers

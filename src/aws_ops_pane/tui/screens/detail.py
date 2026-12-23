@@ -16,7 +16,7 @@ from textual.screen import Screen
 from textual.widgets import OptionList, Static, TabbedContent, TabPane
 from textual.widgets.option_list import Option
 
-from aws_ops_pane.core.adapter import ColumnDef
+from aws_ops_pane.core.adapter import ColumnDef, DetailTable
 from aws_ops_pane.core.graph import ResourceGraph
 from aws_ops_pane.core.i18n import t
 from aws_ops_pane.core.model import Resource, ResourceKey
@@ -48,6 +48,15 @@ def resource_json(res: Resource) -> str:
     return json.dumps(data, indent=2, ensure_ascii=False, default=_json_default)
 
 
+def _rich_table(definition: DetailTable) -> Table:
+    table = Table(box=None, padding=(0, 2, 0, 0), header_style="bold")
+    for header in definition.headers:
+        table.add_column(Text(t(header)), overflow="fold")
+    for row in definition.rows:
+        table.add_row(*(Text(format_cell(cell)) for cell in row))
+    return table
+
+
 class DetailScreen(Screen[JumpRequest | None]):
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("escape", "close", "action.back", key_display="Esc"),
@@ -62,12 +71,14 @@ class DetailScreen(Screen[JumpRequest | None]):
         fields: Sequence[ColumnDef],
         graph: ResourceGraph,
         jumpable_types: frozenset[str],
+        tables: Sequence[DetailTable] = (),
     ) -> None:
         super().__init__()
         self._res = res
         self._fields = list(fields)
         self._graph = graph
         self._jumpable_types = jumpable_types
+        self._tables = list(tables)
         self._jumps: list[JumpRequest] = []
 
     def compose(self) -> ComposeResult:
@@ -77,6 +88,11 @@ class DetailScreen(Screen[JumpRequest | None]):
         with TabbedContent(initial="overview", id="detail-tabs"):
             with TabPane(t("detail.overview"), id="overview"), VerticalScroll():
                 yield Static(self._overview(), id="detail-overview")
+                for table in self._tables:
+                    title = f"{t(table.title)} ({len(table.rows)})"
+                    yield Static(title, classes="detail-table-title", markup=False)
+                    if table.rows:
+                        yield Static(_rich_table(table), classes="detail-table")
             with TabPane(t("detail.related"), id="related"):
                 yield OptionList(*self._related_options(), id="detail-related", markup=False)
             with TabPane(t("detail.json"), id="json"), VerticalScroll():

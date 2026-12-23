@@ -68,7 +68,10 @@ class ResourceAdapter(ABC):
     @abstractmethod
     def fetch(self, ctx: FetchContext) -> Iterable[Resource]: ...
     def detail_fields(self, res: Resource) -> Sequence[ColumnDef]: ...   # 既定は全列
+    def detail_tables(self, res: Resource, graph: ResourceGraph) -> Sequence[DetailTable]: ...  # 既定は空
 ```
+
+`DetailTable` は、1 つのリソースの中の繰り返し (セキュリティグループのルールなど) を詳細に表で出すための型で、見出しの i18n キー、列名の i18n キー、整形済みの行を持つ。
 
 後のフェーズで次を足す。
 

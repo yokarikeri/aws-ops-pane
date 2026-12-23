@@ -105,6 +105,21 @@
     padding: 1 2;
 }
 
+#detail-overview {
+    height: auto;
+}
+
+.detail-table-title {
+    height: 1;
+    padding: 0 2;
+    text-style: bold underline;
+}
+
+.detail-table {
+    height: auto;
+    padding: 0 2 1 4;
+}
+
 #detail-related {
     height: 1fr;
     border: none;
