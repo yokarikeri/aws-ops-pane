@@ -106,7 +106,7 @@
 | 式評価 | JMESPath | 列とリレーションを宣言的に書く。botocore が既に依存している |
 | 設定 | `tomllib` (標準) | 読み取り専用の設定ファイルに十分 |
 | TZ / i18n / Git | `zoneinfo`、JSON カタログ、`subprocess` で `git` | 標準ライブラリ中心。挙動が透明 |
-| 品質 | Ruff、mypy (strict)、pytest、pytest-asyncio、moto、boto3-stubs | 高速な Lint と整形、厳格な型検査、実 AWS 不要のテスト。スナップショットテスト (pytest-textual-snapshot) は Phase 02 で採否を決める |
+| 品質 | Ruff、mypy (strict)、pytest、pytest-asyncio、moto、boto3-stubs | 高速な Lint と整形、厳格な型検査、実 AWS 不要のテスト。スナップショットテスト (pytest-textual-snapshot) は pytest 9 と両立しないため見送り (Phase 02) |
 
 ### 5.2 確認済みの事項 (2026-11-16、開発機で実測)
 
@@ -195,7 +195,7 @@
 | 純粋ロジック (`core`、`mutation`、`audit`) | 単体テスト。Git 操作は一時ディレクトリの実リポジトリで検証 |
 | アダプタ・ミューテータ | moto |
 | エラー経路 (権限不足、DryRun 応答、スロットリング、トークン失効) | botocore `Stubber` |
-| 画面 | Textual Pilot。見た目の回帰はスナップショット (Phase 02 で採否判断) |
+| 画面 | Textual Pilot。スナップショットテストは見送り (Phase 02 で判断) |
 | 結合 (任意) | AWS Emulator。互換性チェックで対応が確認できた操作に限る |
 | 実 AWS | フェーズ完了時に、ユーザーが手動の確認手順で実施 |
 
