@@ -163,6 +163,6 @@ PickerScreen, ConfirmScreen, HelpScreen {
 
 #picker-list, #columns-list {
     height: auto;
-    max-height: 20;
+    max-height: 33vh;  /* the dialog must fit into 24 lines with its title and hint */
     border: none;
 }

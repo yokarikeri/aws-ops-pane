@@ -17,7 +17,7 @@ from aws_ops_pane.tui.widths import WidthSpec, fit, truncate
 
 SORT_MARK: dict[SortDirection, str] = {"asc": " ▲", "desc": " ▼"}
 _SCROLLBAR = 2
-_SHORT_HEADER = 12
+_SHORT_HEADER = 13
 _RIGHT_ALIGNED = frozenset({"number"})
 
 
