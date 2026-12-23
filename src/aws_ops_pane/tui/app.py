@@ -17,12 +17,12 @@ from aws_ops_pane.core.errors import AppError, AuthExpiredError, LoadCancelledEr
 from aws_ops_pane.core.graph import LoadStatus, ResourceGraph
 from aws_ops_pane.core.i18n import t
 from aws_ops_pane.core.model import Resource
-from aws_ops_pane.core.view import default_views
 from aws_ops_pane.tui.screens.dialogs import ConfirmScreen, HelpScreen, PickerItem, PickerScreen
 from aws_ops_pane.tui.screens.main import MainScreen
 from aws_ops_pane.tui.services import Connection, Services
 from aws_ops_pane.tui.widgets.bars import described, key_label
 from aws_ops_pane.tui.widgets.resource_table import ResourceTable
+from aws_ops_pane.views import all_views
 
 log = logging.getLogger(__name__)
 
@@ -46,7 +46,7 @@ class OpsPaneApp(App[None]):
         self.services = services
         self._startup = startup
         self._main = MainScreen(
-            default_views(services.registry), services.registry, extra_bindings=self.BINDINGS
+            all_views(services.registry), services.registry, extra_bindings=self.BINDINGS
         )
         self._main.enrich = self._enrich
         self._connection: Connection | None = None

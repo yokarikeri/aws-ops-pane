@@ -43,18 +43,19 @@ class Sidebar(OptionList):
         self._views = {view.id: view for view in views}
         self._rebuild()
 
-    def set_status(self, view_id: str, status: LoadStatus) -> None:
-        self._status[view_id] = status
-        view = self._views.get(view_id)
-        if view is not None:
-            self.replace_option_prompt(view_id, entry_text(t(view.title), status))
+    def set_status(self, type_id: str, status: LoadStatus) -> None:
+        """Update every view whose rows are of this type."""
+        self._status[type_id] = status
+        for view in self._views.values():
+            if view.row_type == type_id:
+                self.replace_option_prompt(view.id, entry_text(t(view.title), status))
 
     def reset_status(self) -> None:
         self._status = {}
         self._rebuild()
 
-    def status(self, view_id: str) -> LoadStatus:
-        return self._status.get(view_id, LoadStatus())
+    def status(self, type_id: str) -> LoadStatus:
+        return self._status.get(type_id, LoadStatus())
 
     def _rebuild(self) -> None:
         highlighted = self.highlighted
@@ -66,7 +67,9 @@ class Sidebar(OptionList):
                 options.append(
                     Option(t(view.category), id=_CATEGORY_PREFIX + view.category, disabled=True)
                 )
-            options.append(Option(entry_text(t(view.title), self.status(view.id)), id=view.id))
+            options.append(
+                Option(entry_text(t(view.title), self.status(view.row_type)), id=view.id)
+            )
         self.clear_options()
         self.add_options(options)
         if highlighted is not None and highlighted < self.option_count:
