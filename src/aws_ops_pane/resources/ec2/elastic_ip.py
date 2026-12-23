@@ -47,6 +47,6 @@ class ElasticIpAdapter(ResourceAdapter):
     def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
         # DescribeAddresses has no pagination: one call returns every address.
         for raw in ctx.client("ec2").describe_addresses().get("Addresses", []):
-            res = ec2_resource(self.type_id, "AllocationId", raw)
+            res = ec2_resource(ctx, self.type_id, "AllocationId", raw)
             res.name = res.name or raw.get("PublicIp")
             yield res

@@ -91,4 +91,4 @@ class InstanceAdapter(ResourceAdapter):
     def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
         for reservation in paginate(ctx, "describe_instances", "Reservations"):
             for raw in reservation.get("Instances", []):
-                yield ec2_resource(self.type_id, "InstanceId", raw)
+                yield ec2_resource(ctx, self.type_id, "InstanceId", raw)

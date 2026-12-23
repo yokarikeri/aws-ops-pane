@@ -16,6 +16,7 @@ from aws_ops_pane.config.state import AppState, load_state, save_state
 from aws_ops_pane.core.graph import ResourceGraph
 from aws_ops_pane.core.model import Resource
 from aws_ops_pane.core.registry import AdapterRegistry
+from aws_ops_pane.tui import clipboard
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +55,10 @@ class Services(Protocol):
     def login_command(self, profile: ProfileInfo) -> LoginCommand | None: ...
 
     def run_login(self, command: LoginCommand) -> int: ...
+
+    def copy_text(self, text: str) -> str | None:
+        """Return the command used, or None if the terminal has to copy (OSC 52)."""
+        ...
 
     def load_state(self) -> AppState: ...
 
@@ -125,6 +130,9 @@ class AwsServices:
         except FileNotFoundError:
             return 127
         return completed.returncode
+
+    def copy_text(self, text: str) -> str | None:
+        return clipboard.copy(text, self._settings.ui.clipboard)
 
     def load_state(self) -> AppState:
         return load_state(paths.state_file())

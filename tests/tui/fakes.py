@@ -55,6 +55,9 @@ class FakeServices:
         self.previous: list[ResourceGraph | None] = []
         self.logins: list[LoginCommand] = []
         self.state = AppState()
+        self.copied: list[str] = []
+        self.copy_command: str | None = "fake-copy"
+        self.copy_error: AppError | None = None
 
     @property
     def settings(self) -> Settings:
@@ -123,6 +126,12 @@ class FakeServices:
         if self.login_exit_code == 0:
             self.expired = False
         return self.login_exit_code
+
+    def copy_text(self, text: str) -> str | None:
+        if self.copy_error is not None:
+            raise self.copy_error
+        self.copied.append(text)
+        return self.copy_command
 
     def load_state(self) -> AppState:
         return self.state.model_copy(deep=True)

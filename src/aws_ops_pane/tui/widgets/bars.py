@@ -24,6 +24,7 @@ _HINT_RANK = (
     "toggle_sidebar",
     "pick_context",
     "refresh",
+    "copy",
     "sort",
     "columns",
     "back",

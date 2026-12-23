@@ -71,6 +71,6 @@ class ImageAdapter(ResourceAdapter):
 
     def _describe(self, ctx: FetchContext, **params: object) -> Iterable[Resource]:
         for raw in paginate(ctx, "describe_images", "Images", IncludeDeprecated=True, **params):
-            res = ec2_resource(self.type_id, "ImageId", raw)
+            res = ec2_resource(ctx, self.type_id, "ImageId", raw)
             res.name = raw.get("Name") or res.name
             yield res

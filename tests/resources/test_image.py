@@ -38,6 +38,7 @@ class FakeContext:
 
     region = "ap-northeast-1"
     account_id = "123456789012"
+    partition = "aws"
 
     def __init__(self, used: Sequence[str], existing: dict[str, dict[str, Any]]) -> None:
         self._used = used

@@ -102,6 +102,11 @@ class FetchContext(Protocol):
     @property
     def account_id(self) -> str: ...
 
+    @property
+    def partition(self) -> str:
+        """``aws``, ``aws-cn``, …: the second part of every ARN."""
+        ...
+
     def client(self, service: str) -> Any:
         """Return the shared boto3 client for ``service``."""
         ...

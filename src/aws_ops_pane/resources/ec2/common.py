@@ -25,8 +25,20 @@ def paginate(ctx: FetchContext, operation: str, result_key: str, **params: Any) 
         yield from page.get(result_key, [])
 
 
+def _arn(ctx: FetchContext, type_id: str, resource_id: str, raw: dict[str, Any]) -> str:
+    """Most EC2 responses have no ARN. A shared resource belongs to its owner's account."""
+    kind = type_id.removeprefix("ec2.")
+    account = "" if kind == "image" else raw.get("OwnerId") or ctx.account_id
+    return f"arn:{ctx.partition}:ec2:{ctx.region}:{account}:{kind}/{resource_id}"
+
+
 def ec2_resource(
-    type_id: str, id_field: str, raw: dict[str, Any], *, tags_field: str = "Tags"
+    ctx: FetchContext,
+    type_id: str,
+    id_field: str,
+    raw: dict[str, Any],
+    *,
+    tags_field: str = "Tags",
 ) -> Resource:
     """Build a ``Resource`` from an EC2 describe item that carries a list of tags."""
     tags = tags_of(raw, tags_field)
@@ -34,7 +46,7 @@ def ec2_resource(
         key=ResourceKey(type_id, str(raw[id_field])),
         raw=raw,
         name=tags.get("Name") or None,
-        arn=None,
+        arn=_arn(ctx, type_id, str(raw[id_field]), raw),
         tags=tags,
         fetched_at=now_utc(),
     )

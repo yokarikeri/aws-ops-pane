@@ -133,7 +133,7 @@ class SecurityGroupAdapter(ResourceAdapter):
 
     def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
         for raw in paginate(ctx, "describe_security_groups", "SecurityGroups"):
-            res = ec2_resource(self.type_id, "GroupId", raw)
+            res = ec2_resource(ctx, self.type_id, "GroupId", raw)
             res.name = res.name or raw.get("GroupName")
             yield res
 

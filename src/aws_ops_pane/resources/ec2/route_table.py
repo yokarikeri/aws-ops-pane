@@ -94,4 +94,4 @@ class RouteTableAdapter(ResourceAdapter):
 
     def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
         for raw in paginate(ctx, "describe_route_tables", "RouteTables"):
-            yield ec2_resource(self.type_id, "RouteTableId", raw)
+            yield ec2_resource(ctx, self.type_id, "RouteTableId", raw)

@@ -79,4 +79,4 @@ class SubnetAdapter(ResourceAdapter):
 
     def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
         for raw in paginate(ctx, "describe_subnets", "Subnets"):
-            yield ec2_resource(self.type_id, "SubnetId", raw)
+            yield ec2_resource(ctx, self.type_id, "SubnetId", raw)

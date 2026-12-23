@@ -80,6 +80,6 @@ class NetworkInterfaceAdapter(ResourceAdapter):
     def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
         for raw in paginate(ctx, "describe_network_interfaces", "NetworkInterfaces"):
             # This API returns the tags as TagSet, unlike the other EC2 describe calls.
-            res = ec2_resource(self.type_id, "NetworkInterfaceId", raw, tags_field="TagSet")
+            res = ec2_resource(ctx, self.type_id, "NetworkInterfaceId", raw, tags_field="TagSet")
             res.name = res.name or raw.get("Description") or None
             yield res

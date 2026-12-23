@@ -43,4 +43,4 @@ class VolumeAdapter(ResourceAdapter):
 
     def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
         for raw in paginate(ctx, "describe_volumes", "Volumes"):
-            yield ec2_resource(self.type_id, "VolumeId", raw)
+            yield ec2_resource(ctx, self.type_id, "VolumeId", raw)

@@ -21,10 +21,11 @@ from aws_ops_pane.core.i18n import t
 from aws_ops_pane.core.model import ResourceKey
 from aws_ops_pane.core.registry import AdapterRegistry
 from aws_ops_pane.core.view import SortDirection, ViewDef
+from aws_ops_pane.tui import markdown
 from aws_ops_pane.tui.nav import NavStack, RelatedFilter, ViewState
-from aws_ops_pane.tui.rows import build_rows, filter_rows, sort_rows, visible_columns
+from aws_ops_pane.tui.rows import Row, build_rows, filter_rows, sort_rows, visible_columns
 from aws_ops_pane.tui.screens.columns import ColumnsScreen, search_text
-from aws_ops_pane.tui.screens.detail import DetailScreen, EnrichFn, JumpRequest
+from aws_ops_pane.tui.screens.detail import DetailScreen, EnrichFn, JumpRequest, resource_json
 from aws_ops_pane.tui.screens.dialogs import PickerItem, PickerScreen
 from aws_ops_pane.tui.widgets.bars import ContextBar, KeyHints
 from aws_ops_pane.tui.widgets.resource_table import SORT_MARK, ResourceTable
@@ -43,6 +44,7 @@ class MainScreen(Screen[None]):
         Binding("enter", "detail", "action.detail", key_display="Enter"),
         Binding("r", "related", "action.related"),
         Binding("escape", "back", "action.back", key_display="Esc"),
+        Binding("y", "copy", "action.copy"),
         Binding("s", "sort", "action.sort"),
         Binding("c", "columns", "action.columns"),
         Binding("b", "toggle_sidebar", "action.sidebar"),
@@ -55,6 +57,11 @@ class MainScreen(Screen[None]):
         def __init__(self, collapsed: bool) -> None:
             super().__init__()
             self.collapsed = collapsed
+
+    class CopyRequested(Message):
+        def __init__(self, text: str) -> None:
+            super().__init__()
+            self.text = text
 
     class ViewPrefsChanged(Message):
         """The user chose other columns or another order for a view."""
@@ -85,6 +92,8 @@ class MainScreen(Screen[None]):
         """The user's choice for wide terminals. Set before mounting to restore it."""
         self.view_prefs: dict[str, ViewPrefs] = {}
         """Columns and order the user chose, by view. Set before mounting to restore them."""
+        self._rows: list[Row] = []
+        """What the table shows, untruncated."""
         self._sidebar_overlay = False
 
     # ------------------------------------------------------------------ layout
@@ -256,6 +265,7 @@ class MainScreen(Screen[None]):
             only = state.related.keys if state.related is not None else None
             all_rows = build_rows(view, self._graph, columns, only)
             rows = sort_rows(filter_rows(all_rows, state.filter_text), columns, sort)
+            self._rows = rows
             table.show(columns, rows, sort, self._available_width(), state.cursor)
             shown, total, hidden = len(rows), len(all_rows), table.hidden_columns
         count = f"{shown} / {total}"
@@ -392,6 +402,41 @@ class MainScreen(Screen[None]):
 
         shown = {column.key for column in self._columns(view)}
         self.app.push_screen(ColumnsScreen(view.columns, shown), chosen)
+
+    # ------------------------------------------------------------------ copying
+
+    def action_copy(self) -> None:
+        """Offer the texts that can be copied for the current row (TUI-10)."""
+        state = self._nav.current
+        key = self.query_one(ResourceTable).current_key
+        res = self._graph.get(key) if self._graph is not None and key is not None else None
+        row = next((row for row in self._rows if row.key == key), None)
+        if state is None or res is None or row is None:
+            self.app.notify(t("table.empty"))
+            return
+        headers = [t(column.label) for column in self._columns(self._views[state.view_id])]
+        names = (t("copy.item"), t("copy.value"))
+        texts = {
+            "table": markdown.table(headers, [item.cells for item in self._rows]),
+            "row": markdown.table(names, list(zip(headers, row.cells, strict=True))),
+            "id": res.key.id,
+            "arn": res.arn or "",
+            "json": resource_json(res),
+        }
+        arn = t("copy.arn", value=res.arn) if res.arn else t("copy.no_arn")
+        items = [
+            PickerItem("table", t("copy.table", count=len(self._rows)), search="table"),
+            PickerItem("row", t("copy.row"), search="row"),
+            PickerItem("id", t("copy.id", value=res.key.id), search="id"),
+            PickerItem("arn", arn, search="arn", disabled=not res.arn),
+            PickerItem("json", t("copy.json"), search="json"),
+        ]
+
+        def chosen(item_id: str | None) -> None:
+            if item_id is not None:
+                self.post_message(self.CopyRequested(texts[item_id]))
+
+        self.app.push_screen(PickerScreen(t("copy.title"), items), chosen)
 
     def on_input_changed(self, event: Input.Changed) -> None:
         state = self._nav.current

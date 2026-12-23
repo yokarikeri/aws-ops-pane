@@ -44,6 +44,10 @@ class AwsFetchContext:
     def account_id(self) -> str:
         return self._context.account_id
 
+    @property
+    def partition(self) -> str:
+        return self._context.caller_arn.split(":")[1]
+
     def client(self, service: str) -> Any:
         return self._clients.client(service)
 

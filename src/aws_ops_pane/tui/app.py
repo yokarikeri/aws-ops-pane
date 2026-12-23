@@ -171,6 +171,24 @@ class OpsPaneApp(App[None]):
 
         self._update_state(remember)
 
+    # ------------------------------------------------------------------ copying (TUI-10)
+
+    def on_main_screen_copy_requested(self, event: MainScreen.CopyRequested) -> None:
+        self._copy(event.text)
+
+    @work(thread=True, exclusive=True, group="copy")
+    def _copy(self, text: str) -> None:
+        try:
+            command = self.services.copy_text(text)
+        except AppError as exc:
+            message = t("copy.failed", message=str(exc))
+            self.call_from_thread(self.notify, message, severity="error")
+            return
+        if command is None:
+            self.call_from_thread(self.copy_to_clipboard, text)
+        done = t("copy.done_osc52") if command is None else t("copy.done")
+        self.call_from_thread(self.notify, done)
+
     # ------------------------------------------------------------------ loading
 
     @work(thread=True, exclusive=True, group="load")
