@@ -1,28 +1,33 @@
 """Detail of one resource: overview, related resources, JSON (docs/specs/03-tui-ux.md §3.6)."""
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from rich.syntax import Syntax
 from rich.table import Table
 from rich.text import Text
+from textual import work
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import VerticalScroll
+from textual.containers import Vertical, VerticalScroll
 from textual.screen import Screen
 from textual.widgets import OptionList, Static, TabbedContent, TabPane
 from textual.widgets.option_list import Option
+from textual.worker import get_current_worker
 
-from aws_ops_pane.core.adapter import ColumnDef, DetailTable
+from aws_ops_pane.core.adapter import DetailTable, ResourceAdapter
+from aws_ops_pane.core.errors import AccessDeniedError, AppError
 from aws_ops_pane.core.graph import ResourceGraph
 from aws_ops_pane.core.i18n import t
 from aws_ops_pane.core.model import Resource, ResourceKey
 from aws_ops_pane.core.timefmt import to_utc
 from aws_ops_pane.core.view import format_cell
 from aws_ops_pane.tui.widgets.bars import KeyHints
+
+EnrichFn = Callable[[Resource], dict[str, Any]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,48 +73,89 @@ class DetailScreen(Screen[JumpRequest | None]):
     def __init__(
         self,
         res: Resource,
-        fields: Sequence[ColumnDef],
+        adapter: ResourceAdapter,
         graph: ResourceGraph,
         jumpable_types: frozenset[str],
-        tables: Sequence[DetailTable] = (),
+        enrich: EnrichFn | None = None,
     ) -> None:
         super().__init__()
         self._res = res
-        self._fields = list(fields)
+        self._adapter = adapter
         self._graph = graph
         self._jumpable_types = jumpable_types
-        self._tables = list(tables)
+        self._enrich = enrich
         self._jumps: list[JumpRequest] = []
 
     def compose(self) -> ComposeResult:
         res = self._res
-        title = res.label if res.name is None else f"{res.name}  ({res.key.id})"
+        title = res.label if res.name in (None, res.key.id) else f"{res.name}  ({res.key.id})"
         yield Static(title, id="detail-title", markup=False)
         with TabbedContent(initial="overview", id="detail-tabs"):
             with TabPane(t("detail.overview"), id="overview"), VerticalScroll():
                 yield Static(self._overview(), id="detail-overview")
-                for table in self._tables:
-                    title = f"{t(table.title)} ({len(table.rows)})"
-                    yield Static(title, classes="detail-table-title", markup=False)
-                    if table.rows:
-                        yield Static(_rich_table(table), classes="detail-table")
+                yield Vertical(*self._table_widgets(), id="detail-tables")
+                yield Static("", id="detail-status", markup=False)
             with TabPane(t("detail.related"), id="related"):
                 yield OptionList(*self._related_options(), id="detail-related", markup=False)
             with TabPane(t("detail.json"), id="json"), VerticalScroll():
-                yield Static(
-                    Syntax(resource_json(res), "json", word_wrap=True, background_color="default"),
-                    id="detail-json",
-                )
+                yield Static(self._json(), id="detail-json")
         yield KeyHints(id="key-hints")
 
     def on_mount(self) -> None:
         self.query_one(KeyHints).show(self.BINDINGS)
+        if self._adapter.lazy and self._enrich is not None and not self._res.extra:
+            self.query_one("#detail-status", Static).update(t("detail.loading"))
+            self._load_extra(self._enrich)
+
+    # ------------------------------------------------------------------ lazy details (RES-09)
+
+    @work(thread=True)
+    def _load_extra(self, enrich: EnrichFn) -> None:
+        worker = get_current_worker()
+        try:
+            extra = enrich(self._res)
+        except AppError as exc:
+            message = str(exc)
+            if isinstance(exc, AccessDeniedError):
+                message = t("status.denied", action=exc.action)
+            if not worker.is_cancelled:
+                self.app.call_from_thread(self._extra_failed, message)
+        else:
+            if not worker.is_cancelled:
+                self.app.call_from_thread(self._extra_loaded, extra)
+
+    def _extra_failed(self, message: str) -> None:
+        self.query_one("#detail-status", Static).update(t("detail.failed", message=message))
+
+    def _extra_loaded(self, extra: dict[str, Any]) -> None:
+        self._res.extra = extra
+        self.query_one("#detail-status", Static).update("")
+        self.query_one("#detail-overview", Static).update(self._overview())
+        self.query_one("#detail-json", Static).update(self._json())
+        tables = self.query_one("#detail-tables", Vertical)
+        tables.remove_children()
+        tables.mount_all(self._table_widgets())
+
+    # ------------------------------------------------------------------ content
+
+    def _json(self) -> Syntax:
+        text = resource_json(self._res)
+        return Syntax(text, "json", word_wrap=True, background_color="default")
+
+    def _table_widgets(self) -> list[Static]:
+        widgets: list[Static] = []
+        for table in self._adapter.detail_tables(self._res, self._graph):
+            title = f"{t(table.title)} ({len(table.rows)})"
+            widgets.append(Static(title, classes="detail-table-title", markup=False))
+            if table.rows:
+                widgets.append(Static(_rich_table(table), classes="detail-table"))
+        return widgets
 
     def _overview(self) -> Table:
         table = Table(show_header=False, box=None, padding=(0, 2, 0, 0))
         table.add_column(style="bold", no_wrap=True)
         table.add_column(overflow="fold")
-        for field in self._fields:
+        for field in self._adapter.detail_fields(self._res):
             value = format_cell(field.evaluate(self._res, self._graph), separator="\n")
             table.add_row(Text(t(field.label)), Text(value))
         return table

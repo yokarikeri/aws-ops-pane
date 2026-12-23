@@ -1,6 +1,7 @@
 """A fake ``Services`` so screens can be driven without AWS."""
 
 from collections.abc import Callable
+from typing import Any
 
 from textual.widgets import Static
 
@@ -12,6 +13,7 @@ from aws_ops_pane.config.startup import Startup
 from aws_ops_pane.config.state import AppState
 from aws_ops_pane.core.errors import AppError, AuthExpiredError, CredentialsError
 from aws_ops_pane.core.graph import LoadState, LoadStatus, ResourceGraph
+from aws_ops_pane.core.model import Resource
 from aws_ops_pane.core.registry import AdapterRegistry
 from aws_ops_pane.tui.app import OpsPaneApp
 from aws_ops_pane.tui.services import Connection
@@ -48,6 +50,8 @@ class FakeServices:
         self.login_exit_code = 0
         self.connects: list[tuple[str, str, bool]] = []
         self.loads = 0
+        self.enriched: list[str] = []
+        self.enrich_error: AppError | None = None
         self.previous: list[ResourceGraph | None] = []
         self.logins: list[LoginCommand] = []
         self.state = AppState()
@@ -104,6 +108,12 @@ class FakeServices:
             on_status(adapter.type_id, LoadStatus(LoadState.LOADING))
             on_status(adapter.type_id, graph.status(adapter.type_id))
         return graph
+
+    def enrich(self, connection: Connection, res: Resource) -> dict[str, Any]:
+        self.enriched.append(res.key.id)
+        if self.enrich_error is not None:
+            raise self.enrich_error
+        return {"Note": f"details of {res.key.id}"}
 
     def login_command(self, profile: ProfileInfo) -> LoginCommand | None:
         return aws_context.login_command(profile, self._settings)

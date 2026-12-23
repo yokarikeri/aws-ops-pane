@@ -125,10 +125,16 @@ class ResourceAdapter(ABC):
     depends_on: ClassVar[tuple[str, ...]] = ()
     columns: ClassVar[tuple[ColumnDef, ...]]
     relations: ClassVar[tuple[RelationDef, ...]] = ()
+    lazy: ClassVar[bool] = False
+    """Whether ``enrich`` has more to fetch when the detail is opened (RES-09)."""
 
     @abstractmethod
     def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
         """Fetch every resource of this type in the context. Always paginate."""
+
+    def enrich(self, ctx: FetchContext, res: Resource) -> dict[str, Any]:
+        """Fetch the expensive details of one resource; stored in ``Resource.extra``."""
+        return {}
 
     def detail_fields(self, res: Resource) -> Sequence[ColumnDef]:
         """Fields shown on the detail overview. Defaults to every column."""

@@ -12,7 +12,7 @@ from aws_ops_pane import resources  # noqa: F401  (registers the adapters)
 from aws_ops_pane.aws.context import AwsContext
 from aws_ops_pane.config.settings import Settings
 from aws_ops_pane.config.startup import Startup
-from aws_ops_pane.core.errors import AwsApiError
+from aws_ops_pane.core.errors import AccessDeniedError, AppError, AwsApiError
 from aws_ops_pane.core.graph import LoadState, LoadStatus, ResourceGraph
 from aws_ops_pane.core.model import ResourceKey
 from aws_ops_pane.core.registry import AdapterRegistry, registry
@@ -26,7 +26,7 @@ from aws_ops_pane.tui.widgets.resource_table import ResourceTable
 from aws_ops_pane.tui.widgets.sidebar import Sidebar
 from aws_ops_pane.tui.widths import ELLIPSIS
 from tests.conftest import TEST_REGION
-from tests.helpers import make_resource, network_graph
+from tests.helpers import make_resource, network_graph, network_registry
 from tests.tui.fakes import FakeServices, make_app, text_of
 
 SIZE = (100, 24)
@@ -670,8 +670,7 @@ async def test_detail_shows_the_tables_of_the_adapter() -> None:  # TUI-05, CAT-
     app = make_app(FakeServices())
     async with app.run_test(size=(80, 40)) as pilot:
         await settle(app, pilot)
-        tables = adapter.detail_tables(res, graph)
-        app.push_screen(DetailScreen(res, adapter.detail_fields(res), graph, frozenset(), tables))
+        app.push_screen(DetailScreen(res, adapter, graph, frozenset()))
         await settle(app, pilot)
         titles = [text_of(item) for item in app.screen.query(".detail-table-title").results(Static)]
         assert titles == ["Inbound rules (1)", "Outbound rules (0)"]
@@ -695,3 +694,48 @@ async def test_only_a_region_switch_hands_over_the_previous_graph() -> None:  # 
         app.open_context("static-no-region", "eu-west-1")
         await settle(app, pilot)
         assert services.previous == [None, first, None, None]
+
+
+async def test_lazy_details_are_fetched_once_until_refresh() -> None:  # RES-09
+    reg = network_registry()
+    adapter = reg.get("t.vpc")
+    assert adapter is not None
+    type(adapter).lazy = True
+    services = FakeServices(registry=reg)
+    app = make_app(services)
+
+    async def open_first() -> str:
+        await pilot.press("enter")
+        await settle(app, pilot)
+        status = text_of(app.screen.query_one("#detail-status", Static))
+        await pilot.press("escape")
+        await settle(app, pilot)
+        return status
+
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        services.enrich_error = AppError("not today")
+        assert await open_first() == "Could not load more details: not today"
+        services.enrich_error = AccessDeniedError("not allowed", action="iam:GetRole")
+        assert "Access denied: iam:GetRole" in await open_first()
+        services.enrich_error = None
+        assert await open_first() == ""  # a failure is retried
+        assert app.main.graph is not None
+        res = app.main.graph.get(ResourceKey("t.vpc", "vpc-2"))
+        assert res is not None and res.extra == {"Note": "details of vpc-2"}
+        await open_first()
+        assert services.enriched == ["vpc-2"] * 3  # kept: not fetched again
+        await pilot.press("ctrl+r")
+        await settle(app, pilot)
+        await open_first()
+        assert len(services.enriched) == 4
+
+
+async def test_types_without_lazy_details_do_not_call_aws() -> None:  # RES-09
+    services = FakeServices()
+    app = make_app(services)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        await pilot.press("enter")
+        await settle(app, pilot)
+        assert services.enriched == []

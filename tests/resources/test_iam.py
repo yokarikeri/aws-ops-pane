@@ -8,7 +8,8 @@ import boto3
 import pytest
 
 from aws_ops_pane.aws.clients import ClientFactory
-from aws_ops_pane.aws.fetcher import load_graph
+from aws_ops_pane.aws.fetcher import enrich, load_graph
+from aws_ops_pane.core.errors import AccessDeniedError
 from aws_ops_pane.core.graph import LoadState
 from aws_ops_pane.core.model import ResourceKey
 from aws_ops_pane.core.registry import registry
@@ -90,3 +91,38 @@ def test_empty_and_denied(deny: Any, type_id: str, operation: str) -> None:  # R
     deny(operation)
     status = load().status(type_id)
     assert status.message == f"Access denied: iam:{operation}"
+
+
+@pytest.mark.usefixtures("ec2")
+def test_role_details_are_fetched_lazily(deny: Any) -> None:  # RES-09, CAT-03
+    iam = boto3.client("iam")
+    _role(iam, "web-role")
+    iam.tag_role(RoleName="web-role", Tags=[{"Key": "team", "Value": "web"}])
+    allow = {"Effect": "Allow", "Action": "s3:GetObject", "Resource": "*"}
+    policy = json.dumps({"Version": "2012-10-17", "Statement": [allow]})
+    arn = iam.create_policy(PolicyName="read-config", PolicyDocument=policy)["Policy"]["Arn"]
+    iam.attach_role_policy(RoleName="web-role", PolicyArn=arn)
+    iam.put_role_policy(RoleName="web-role", PolicyName="inline", PolicyDocument=policy)
+
+    graph = load()
+    adapter, res = registry.get("iam.role"), graph.get(ResourceKey("iam.role", "web-role"))
+    assert adapter is not None and res is not None and adapter.lazy
+    fields = {field.key: field for field in adapter.detail_fields(res)}
+    assert "last_used" not in fields  # not known yet, so not shown as empty
+    trust = fields["trust_policy"].evaluate(res, graph)
+    assert isinstance(trust, str) and json.loads(trust) == TRUST
+    assert adapter.detail_tables(res, graph) == ()
+
+    clients = ClientFactory(None, "ap-northeast-1")
+    res.extra = enrich(adapter, clients, CONTEXT, res)
+    fields = {field.key: field for field in adapter.detail_fields(res)}
+    assert fields["tags"].evaluate(res, graph) == ["team=web"]
+    assert fields["last_used"].evaluate(res, graph) is None  # never used
+    attached, inline = adapter.detail_tables(res, graph)
+    assert attached.rows == (("read-config", arn),)
+    assert inline.rows == (("inline",),)
+
+    deny("ListRolePolicies")
+    with pytest.raises(AccessDeniedError) as denied:
+        enrich(adapter, clients, CONTEXT, res)
+    assert denied.value.action == "iam:ListRolePolicies"

@@ -16,6 +16,7 @@ from aws_ops_pane.config.state import AppState
 from aws_ops_pane.core.errors import AppError, AuthExpiredError, LoadCancelledError
 from aws_ops_pane.core.graph import LoadStatus, ResourceGraph
 from aws_ops_pane.core.i18n import t
+from aws_ops_pane.core.model import Resource
 from aws_ops_pane.core.view import default_views
 from aws_ops_pane.tui.screens.dialogs import ConfirmScreen, HelpScreen, PickerItem, PickerScreen
 from aws_ops_pane.tui.screens.main import MainScreen
@@ -47,6 +48,7 @@ class OpsPaneApp(App[None]):
         self._main = MainScreen(
             default_views(services.registry), services.registry, extra_bindings=self.BINDINGS
         )
+        self._main.enrich = self._enrich
         self._connection: Connection | None = None
         self._last_load: tuple[AwsContext, ResourceGraph] | None = None
         """The last complete graph, whose global types survive a region switch."""
@@ -209,6 +211,12 @@ class OpsPaneApp(App[None]):
             self._connect_failed(str(exc), generation)
             return
         self._offer_login(profile, connection.context.region)
+
+    def _enrich(self, res: Resource) -> dict[str, Any]:
+        """Called from the detail screen's worker thread."""
+        if self._connection is None:
+            raise AppError(t("context.none"))
+        return self.services.enrich(self._connection, res)
 
     def action_refresh(self) -> None:
         """Reload the current context. The old graph stays visible until done (RES-08)."""

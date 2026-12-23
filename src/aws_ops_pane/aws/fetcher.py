@@ -79,6 +79,16 @@ def _fetch(adapter: ResourceAdapter, ctx: AwsFetchContext) -> list[Resource]:
         raise map_exception(exc, service=adapter.service) from exc
 
 
+def enrich(
+    adapter: ResourceAdapter, clients: ClientFactory, context: AwsContext, res: Resource
+) -> dict[str, Any]:
+    """Fetch the lazy details of one resource (RES-09). Raises ``AppError``."""
+    try:
+        return adapter.enrich(AwsFetchContext(clients, context, {}), res)
+    except Exception as exc:
+        raise map_exception(exc, service=adapter.service) from exc
+
+
 def load_graph(
     registry: AdapterRegistry,
     clients: ClientFactory,

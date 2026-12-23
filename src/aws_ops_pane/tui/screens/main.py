@@ -21,7 +21,7 @@ from aws_ops_pane.core.registry import AdapterRegistry
 from aws_ops_pane.core.view import ViewDef
 from aws_ops_pane.tui.nav import NavStack, RelatedFilter, ViewState
 from aws_ops_pane.tui.rows import build_rows, filter_rows, sort_rows, visible_columns
-from aws_ops_pane.tui.screens.detail import DetailScreen, JumpRequest
+from aws_ops_pane.tui.screens.detail import DetailScreen, EnrichFn, JumpRequest
 from aws_ops_pane.tui.screens.dialogs import PickerItem, PickerScreen
 from aws_ops_pane.tui.widgets.bars import ContextBar, KeyHints
 from aws_ops_pane.tui.widgets.resource_table import ResourceTable
@@ -66,6 +66,8 @@ class MainScreen(Screen[None]):
         self._aws_context: AwsContext | None = None
         self._status: dict[str, LoadStatus] = {}
         self._loading = False
+        self.enrich: EnrichFn | None = None
+        """Fetches the lazy details of a resource. Set by the app; runs on a worker thread."""
         self.sidebar_collapsed = False
         """The user's choice for wide terminals. Set before mounting to restore it."""
         self._sidebar_overlay = False
@@ -356,10 +358,10 @@ class MainScreen(Screen[None]):
         jumpable = frozenset(view.row_type for view in self._views.values())
         screen = DetailScreen(
             res,
-            adapter.detail_fields(res),
+            adapter,
             self._graph,
             jumpable,
-            adapter.detail_tables(res, self._graph),
+            self.enrich,
         )
         self.app.push_screen(screen, self._on_detail_closed)
 

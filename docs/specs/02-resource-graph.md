@@ -71,13 +71,14 @@ class ResourceAdapter(ABC):
     def detail_tables(self, res: Resource, graph: ResourceGraph) -> Sequence[DetailTable]: ...  # 既定は空
 ```
 
+重い詳細を持つ種別 (RES-09) は `lazy = True` とし、`enrich(ctx, res) -> dict` を実装する。戻り値は `Resource.extra` に入り、`detail_fields()` と `detail_tables()` から参照する。`extra` が空の間は、遅延取得する項目と表を返さない (未取得を「なし」と見せないため)。リフレッシュするとリソースごと置き換わるので、次に詳細を開いたときに取得し直す。
+
 `DetailTable` は、1 つのリソースの中の繰り返し (セキュリティグループのルールなど) を詳細に表で出すための型で、見出しの i18n キー、列名の i18n キー、整形済みの行を持つ。
 
 後のフェーズで次を足す。
 
 | 追加するもの | 用途 | フェーズ |
 | --- | --- | --- |
-| `enrich(ctx, res) -> dict` | 詳細の遅延取得 (RES-09) | 02 |
 | `fetch_ids(ctx, ids)` | 変更の前後と部分更新 (RES-10) | 03 |
 | `volatile_paths` / `set_like_paths` | 正規化 JSON の規則 (RES-11) | 03 |
 | `mutator` | 変更定義 ([04-mutation.md](04-mutation.md)) | 03 |

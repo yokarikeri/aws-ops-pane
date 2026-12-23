@@ -4,16 +4,17 @@ import os
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 from aws_ops_pane.aws import context as aws_context
 from aws_ops_pane.aws.clients import ClientFactory
 from aws_ops_pane.aws.context import AwsContext, LoginCommand, ProfileInfo
-from aws_ops_pane.aws.fetcher import StatusCallback, load_graph
+from aws_ops_pane.aws.fetcher import StatusCallback, enrich, load_graph
 from aws_ops_pane.config import paths
 from aws_ops_pane.config.settings import Settings
 from aws_ops_pane.config.state import AppState, load_state, save_state
 from aws_ops_pane.core.graph import ResourceGraph
+from aws_ops_pane.core.model import Resource
 from aws_ops_pane.core.registry import AdapterRegistry
 
 
@@ -47,6 +48,8 @@ class Services(Protocol):
         is_cancelled: Callable[[], bool],
         previous: ResourceGraph | None = None,
     ) -> ResourceGraph: ...
+
+    def enrich(self, connection: Connection, res: Resource) -> dict[str, Any]: ...
 
     def login_command(self, profile: ProfileInfo) -> LoginCommand | None: ...
 
@@ -103,6 +106,12 @@ class AwsServices:
             is_cancelled=is_cancelled,
             previous=previous,
         )
+
+    def enrich(self, connection: Connection, res: Resource) -> dict[str, Any]:
+        adapter = self._registry.get(res.key.type_id)
+        if connection.clients is None or adapter is None:
+            raise ValueError("nothing to load the details from")
+        return enrich(adapter, connection.clients, connection.context, res)
 
     def login_command(self, profile: ProfileInfo) -> LoginCommand | None:
         return aws_context.login_command(profile, self._settings)
