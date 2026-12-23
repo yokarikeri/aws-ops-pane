@@ -22,6 +22,9 @@ _DENIED_CODES = frozenset(
     }
 )
 
+_IAM_PREFIXES = {"elbv2": "elasticloadbalancing"}
+"""boto3 service names that differ from the prefix used in IAM policies."""
+
 
 def _exception_types(*names: str) -> tuple[type[BaseException], ...]:
     """Look names up defensively: some exist only in newer botocore releases."""
@@ -57,7 +60,8 @@ def map_exception(exc: BaseException, *, service: str = "") -> AppError:
             return AuthExpiredError(message)
         if code in _DENIED_CODES or code.endswith(".UnauthorizedOperation"):
             operation = getattr(exc, "operation_name", "") or ""
-            action = f"{service}:{operation}" if service and operation else operation
+            prefix = _IAM_PREFIXES.get(service, service)
+            action = f"{prefix}:{operation}" if service and operation else operation
             return AccessDeniedError(message, action=action)
         return AwsApiError(f"{code}: {message}" if code else message, code=code)
     if isinstance(exc, _EXPIRED_TYPES):

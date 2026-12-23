@@ -1,0 +1,128 @@
+"""elbv2.listener-rule (docs/specs/08-resource-catalog.md §3.2)."""
+
+from collections.abc import Iterable
+from typing import Any
+
+from aws_ops_pane.core.adapter import (
+    ColumnDef,
+    FetchContext,
+    RelationDef,
+    ResourceAdapter,
+    ref_column,
+)
+from aws_ops_pane.core.graph import ResourceGraph
+from aws_ops_pane.core.model import Resource, ResourceKey
+from aws_ops_pane.core.registry import register
+from aws_ops_pane.resources.elbv2.common import (
+    LISTENER,
+    LOAD_BALANCER,
+    RULE,
+    TARGET_GROUP,
+    actions_text,
+    elb_resource,
+    for_each,
+    forwarded_to,
+    paginate,
+)
+
+
+def _load_balancer(res: Resource, graph: ResourceGraph) -> str | None:
+    listener = graph.get(ResourceKey(LISTENER, str(res.raw["ListenerArn"])))
+    if listener is None:
+        return None
+    return graph.display_name(ResourceKey(LOAD_BALANCER, str(listener.raw["LoadBalancerArn"])))
+
+
+def _priority(res: Resource, _graph: ResourceGraph) -> int | str:
+    """A number, so that rules sort in evaluation order, or ``default``."""
+    priority = str(res.raw.get("Priority", ""))
+    return int(priority) if priority.isdigit() else priority
+
+
+def _condition_text(condition: dict[str, Any]) -> str:
+    field = str(condition.get("Field", "?"))
+    config: dict[str, Any] = next(
+        (value for key, value in condition.items() if key.endswith("Config") and value), {}
+    )
+    values: list[Any] = (
+        config.get("Values")
+        or config.get("RegexValues")
+        or condition.get("Values")
+        or condition.get("RegexValues")
+        or []
+    )
+    shown = [
+        "=".join(filter(None, (value.get("Key"), value.get("Value"))))  # query-string
+        if isinstance(value, dict)
+        else str(value)
+        for value in values
+    ]
+    if header := config.get("HttpHeaderName"):
+        field = f"{field} {header}"
+    return f"{field}: {', '.join(shown)}"
+
+
+def _conditions(res: Resource, _graph: ResourceGraph) -> str | None:
+    return " AND ".join(map(_condition_text, res.raw.get("Conditions") or [])) or None
+
+
+@register
+class ListenerRuleAdapter(ResourceAdapter):
+    type_id = RULE
+    service = "elbv2"
+    title = "view.elbv2.listener-rule"
+    category = "nav.load_balancing"
+    depends_on = (LOAD_BALANCER, LISTENER)
+    columns = (
+        ColumnDef(
+            "load_balancer",
+            "col.load_balancer",
+            _load_balancer,
+            kind="ref",
+            priority=90,
+            min_width=14,
+            max_width=28,
+            truncate="middle",
+        ),
+        ref_column("listener", "col.listener", "listener", priority=85),
+        ColumnDef("priority", "col.priority", _priority, priority=80, max_width=8),
+        ColumnDef("conditions", "col.conditions", _conditions, min_width=20, max_width=60),
+        ColumnDef(
+            "action",
+            "col.action",
+            lambda res, graph: actions_text(res.raw.get("Actions"), graph),
+            priority=60,
+            min_width=20,
+            max_width=60,
+        ),
+        ColumnDef("is_default", "col.is_default", "IsDefault", kind="bool", default=False),
+        ColumnDef("arn", "col.arn", "RuleArn", default=False, max_width=80),
+    )
+    relations = (
+        RelationDef("listener", LISTENER, "ListenerArn", reverse="listener_rules"),
+        RelationDef(
+            "target_groups",
+            TARGET_GROUP,
+            lambda res, _graph: forwarded_to(res.raw.get("Actions")),
+            reverse="listener_rules",
+        ),
+    )
+
+    def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
+        def rules(listener: Resource) -> list[Resource]:
+            arn = listener.key.id
+            return [
+                elb_resource(
+                    self.type_id, raw["RuleArn"], str(raw["Priority"]), {**raw, "ListenerArn": arn}
+                )
+                for raw in paginate(ctx, "describe_rules", "Rules", ListenerArn=arn)
+            ]
+
+        # Rules are a feature of application load balancers only.
+        application = {
+            res.key.id for res in ctx.loaded(LOAD_BALANCER) if res.raw.get("Type") == "application"
+        }
+        listeners = [
+            res for res in ctx.loaded(LISTENER) if res.raw["LoadBalancerArn"] in application
+        ]
+        return for_each(listeners, rules)

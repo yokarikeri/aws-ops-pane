@@ -50,6 +50,10 @@
 
 ### 3.2 ロードバランサー
 
+ロードバランサーなどの単位で API を繰り返し呼ぶ種別では、一覧を得てから呼ぶまでの間に対象が消えていれば、その対象だけを飛ばす。
+
+条件の要約は `path-pattern: /api/*, /v2/* AND host-header: example.com`、アクションの要約は `forward: web (90), canary (10)`、`redirect: HTTPS://#{host}:443/#{path}?#{query} (HTTP_301)`、`fixed-response: 404` の形にする。複数のアクションは実行順に ` > ` でつなぐ。
+
 #### `elbv2.load-balancer` — ロードバランサー
 
 | 項目 | 内容 |
@@ -73,10 +77,10 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 取得 | リスナーごとに `DescribeRules` |
+| 取得 | ALB のリスナーごとに `DescribeRules` (NLB と GWLB にルールの概念は無い)。リスナーの ARN を `ListenerArn` として `raw` に付与する |
 | 依存 | `elbv2.listener` |
 | ID / 名前 | `RuleArn` / `<優先度>` |
-| 列 | **リスナー**、**優先度**、**条件** (要約)、**アクション** (要約)、既定ルールかどうか、ARN |
+| 列 | **ロードバランサー**、**リスナー**、**優先度**、**条件** (要約)、**アクション** (要約)、既定ルールかどうか、ARN |
 | リレーション | `listener` (取得時に付与したリスナー ARN)。`target_groups` (アクションの転送先) |
 
 #### `elbv2.target-group` — ターゲットグループ

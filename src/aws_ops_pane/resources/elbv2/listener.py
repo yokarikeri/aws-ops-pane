@@ -1,0 +1,80 @@
+"""elbv2.listener (docs/specs/08-resource-catalog.md §3.2)."""
+
+from collections.abc import Iterable
+from typing import Any
+
+from aws_ops_pane.core.adapter import (
+    ColumnDef,
+    FetchContext,
+    RelationDef,
+    ResourceAdapter,
+    ref_column,
+)
+from aws_ops_pane.core.model import Resource
+from aws_ops_pane.core.registry import register
+from aws_ops_pane.resources.elbv2.common import (
+    LISTENER,
+    LOAD_BALANCER,
+    TARGET_GROUP,
+    actions_text,
+    elb_resource,
+    for_each,
+    forwarded_to,
+    paginate,
+)
+
+
+def _name(raw: dict[str, Any]) -> str:
+    """``HTTPS:443``. The listener of a gateway load balancer has neither part."""
+    protocol, port = raw.get("Protocol"), raw.get("Port")
+    return f"{protocol}:{port}" if protocol and port else "all"
+
+
+@register
+class ListenerAdapter(ResourceAdapter):
+    type_id = LISTENER
+    service = "elbv2"
+    title = "view.elbv2.listener"
+    category = "nav.load_balancing"
+    depends_on = (LOAD_BALANCER,)
+    columns = (
+        ref_column("load_balancer", "col.load_balancer", "load_balancer", priority=100),
+        ColumnDef("protocol", "col.protocol", "Protocol", priority=80, max_width=8),
+        ColumnDef("port", "col.port", "Port", kind="number", priority=85, max_width=6),
+        ColumnDef(
+            "default_action",
+            "col.default_action",
+            lambda res, graph: actions_text(res.raw.get("DefaultActions"), graph),
+            min_width=20,
+            max_width=60,
+        ),
+        ColumnDef("ssl_policy", "col.ssl_policy", "SslPolicy", default=False),
+        ColumnDef(
+            "certificates",
+            "col.certificates",
+            "Certificates[].CertificateArn",
+            default=False,
+            max_width=80,
+        ),
+        ColumnDef("arn", "col.arn", "ListenerArn", default=False, max_width=80),
+    )
+    relations = (
+        RelationDef("load_balancer", LOAD_BALANCER, "LoadBalancerArn", reverse="listeners"),
+        RelationDef(
+            "target_groups",
+            TARGET_GROUP,
+            lambda res, _graph: forwarded_to(res.raw.get("DefaultActions")),
+            reverse="listeners",
+        ),
+    )
+
+    def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
+        def listeners(balancer: Resource) -> list[Resource]:
+            return [
+                elb_resource(self.type_id, raw["ListenerArn"], _name(raw), raw)
+                for raw in paginate(
+                    ctx, "describe_listeners", "Listeners", LoadBalancerArn=balancer.key.id
+                )
+            ]
+
+        return for_each(ctx.loaded(LOAD_BALANCER), listeners)
