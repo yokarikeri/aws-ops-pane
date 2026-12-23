@@ -120,6 +120,7 @@ tests/
 tui -> mutation -> audit -> core
 tui -> resources -> aws -> config -> core
 tui -> views -> core
+org -> aws, config, core
 mutation -> aws
 ```
 
@@ -127,7 +128,7 @@ mutation -> aws
 | --- | --- |
 | `textual`、`rich` | `tui` |
 | `boto3` / `botocore` | `aws`、`resources`、`mutation` |
-| `ruamel.yaml` | `mutation` |
+| `ruamel.yaml` | `mutation`、`org` |
 | `pydantic`、`jmespath` | すべて |
 
 `mutation` と `audit` は Textual に依存しない。このため変更パイプラインは画面なしでテストでき、Phase 04 の `plan` / `apply` サブコマンドからも同じ経路を使える。
@@ -293,4 +294,5 @@ tui  : 種別ごとの状態 (取得中 / 完了 / 権限不足 / エラー) を
 | D11 | 認証は botocore に任せ、ログインだけ外部コマンドを呼ぶ | 自前で OIDC デバイスフローを実装 | AWS CLI と完全に同じ挙動とキャッシュを使える |
 | D12 | 画面が使う外部依存を `tui.services.Services` にまとめ、アプリ生成時に渡す | 画面から `aws` 層を直接呼ぶ | 画面のテストを AWS なしで書ける。偽の実装に差し替えるだけで全フローを検証できる |
 | D13 | キー案内は自前のウィジェットで描く | Textual 標準の `Footer` | `Footer` は説明文をそのまま出すため、実行中の言語切り替えに追従できない |
+| D15 | 組織の構築は、定義 (YAML) と現状の差分を手順にする `org` パッケージで行う | Terraform、変更ドキュメント (`mutation`) への統合 | state の置き場所が要らず、名前で照合できる。対象が組織全体で、1 リソース単位の変更ドキュメントとは形が違う。詳細は [specs/10-organization.md](specs/10-organization.md) |
 | D14 | アダプタの読み込み順は `ADAPTER_MODULES` の明示リストで決める | import 文の並び | 整形ツールが import を並べ替えると、サイドバーの順序が変わってしまう |

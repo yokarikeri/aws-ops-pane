@@ -102,6 +102,7 @@ aws-ops-pane [--profile NAME] [--region REGION] [--read-only]
              [--config PATH] [--audit-dir DIR] [--lang LANG] [--tz TZ]
 aws-ops-pane doctor
 aws-ops-pane --version
+aws-ops-pane org {init,status,plan,apply,profiles}   (10-organization.md)
 aws-ops-pane plan  -f FILE          (Phase 04)
 aws-ops-pane apply -f FILE [--yes]  (Phase 04)
 ```

@@ -1,0 +1,109 @@
+# aws-ops-pane organization definition (docs/specs/10-organization.md)
+#
+#   aws-ops-pane org plan  --profile <management profile>   shows what would change
+#   aws-ops-pane org apply --profile <management profile>   applies it after confirmation
+#
+# Nothing is ever deleted: things missing from this file are only reported.
+# This file holds real account IDs and addresses. Do not commit it to a public repository.
+apiVersion: aws-ops-pane/v1
+kind: org.definition
+
+# Safety check: the credentials must belong to this account.
+management_account_id: "@@MANAGEMENT_ACCOUNT_ID@@"
+# Home region of AWS Control Tower. Must be the IAM Identity Center region.
+home_region: ap-northeast-1
+
+# governed: register the OU with AWS Control Tower (AWS Config is then recorded in its accounts).
+# The OU of the log archive and audit accounts is protected by the landing zone itself.
+organizational_units:
+  - path: Security
+  - path: Sandbox
+    governed: true
+  - path: Workloads
+    governed: true
+  - path: Workloads/Prod
+    governed: true
+  - path: Workloads/SDLC
+    governed: true
+  - path: Policy Staging
+    governed: true
+  - path: Suspended
+
+# Existing accounts are matched by email. Creating an account is hard to undo:
+# a closed account takes 90 days to disappear, and its address cannot be used again.
+accounts:
+  - name: Log Archive
+    email: @@EMAIL_LOCAL@@+aop-log-archive@@@EMAIL_DOMAIN@@
+    ou: Security
+    tags: {Product: core, Environment: Core}
+  - name: Audit
+    email: @@EMAIL_LOCAL@@+aop-audit@@@EMAIL_DOMAIN@@
+    ou: Security
+    tags: {Product: core, Environment: Core}
+  - name: aop-verify
+    email: @@EMAIL_LOCAL@@+aop-verify@@@EMAIL_DOMAIN@@
+    ou: Sandbox
+    tags: {Product: aws-ops-pane, Environment: Sandbox}
+
+# Remove this section to use AWS Organizations without AWS Control Tower.
+landing_zone:
+  version: "4.0"
+  governed_regions: [ap-northeast-1, ap-northeast-3, us-east-1]
+  log_archive_account: Log Archive
+  audit_account: Audit
+  retention: {logs_days: 365, access_logs_days: 365}
+  # false: this file manages permission sets and assignments, not AWS Control Tower.
+  manage_identity_center: false
+  # Accounts moved into a governed OU are enrolled automatically.
+  auto_enroll: true
+
+# targets: Root, an OU path, or "account:<name>". SCPs never affect the management account.
+service_control_policies:
+  - name: aop-root-baseline
+    description: Protect membership, block root users and long-term credentials
+    targets: [Root]
+    statements:
+      - Sid: DenyLeaveAndCloseAccount
+        Effect: Deny
+        Action: ["organizations:LeaveOrganization", "account:CloseAccount"]
+        Resource: "*"
+      - Sid: DenyRootUserExceptCentralRootSessions
+        Effect: Deny
+        Action: "*"
+        Resource: "*"
+        Condition:
+          ArnLike: {"aws:PrincipalArn": "arn:aws:iam::*:root"}
+          "Null": {"aws:AssumedRoot": "true"}
+      - Sid: DenyIamUsersAndLongTermKeys
+        Effect: Deny
+        Action: ["iam:CreateUser", "iam:CreateLoginProfile", "iam:CreateAccessKey"]
+        Resource: "*"
+  - name: aop-suspended-deny-all
+    description: Accounts waiting to be closed cannot do anything
+    targets: [Suspended]
+    statements:
+      - {Sid: DenyAll, Effect: Deny, Action: "*", Resource: "*"}
+
+identity_center:
+  permission_sets:
+    - name: aop-admin
+      description: Administrator for non-production accounts
+      session_duration: PT8H
+      managed_policies: ["arn:aws:iam::aws:policy/AdministratorAccess"]
+    - name: aop-readonly
+      description: Read-only access
+      session_duration: PT8H
+      managed_policies: ["arn:aws:iam::aws:policy/ReadOnlyAccess"]
+  # members are existing Identity Center user names. Users are not created here.
+  groups:
+    - name: aop-verifiers
+      description: Verification of aws-ops-pane
+      members: []
+  # accounts: names from above, or "management".
+  assignments:
+    - group: aop-verifiers
+      permission_set: aop-admin
+      accounts: [aop-verify]
+    - group: aop-verifiers
+      permission_set: aop-readonly
+      accounts: [Log Archive, Audit, aop-verify]

@@ -38,3 +38,4 @@ mise.local.toml
 !.vscode/settings.json
 *.swp
 .DS_Store
+.tmp/

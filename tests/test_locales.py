@@ -13,18 +13,19 @@ from aws_ops_pane import resources  # noqa: F401  (registers the adapters)
 from aws_ops_pane.core import i18n
 from aws_ops_pane.core.graph import LoadState
 from aws_ops_pane.core.registry import registry
+from aws_ops_pane.org.plan import Action, Mark
 
 SRC = Path(__file__).parents[1] / "src" / "aws_ops_pane"
 LOCALES = SRC / "locales"
 PREFIXES = (
     "app|context|nav|view|col|rel|action|filter|table|detail|related|picker|dialog|help"
-    "|status|error|auth|value|weekday|mutation|spec"
+    "|status|error|auth|value|weekday|mutation|spec|org"
 )
 KEY_PATTERN = re.compile(rf"^(?:{PREFIXES})\.[a-z0-9_.\-]+$")
-# Literals that look like keys but are not (Textual action names).
-NOT_KEYS = frozenset({"app.focus_next"})
+# Literals that look like keys but are not (Textual action names, file and document names).
+NOT_KEYS = frozenset({"app.focus_next", "org.definition", "org.yaml"})
 # Keys built at run time, so never found as literals.
-DYNAMIC_PREFIXES = ("rel.", "weekday.", "status.", "view.", "nav.", "col.")
+DYNAMIC_PREFIXES = ("rel.", "weekday.", "status.", "view.", "nav.", "col.", "org.")
 
 
 def catalog(lang: str) -> dict[str, str]:
@@ -44,6 +45,8 @@ def literal_keys() -> dict[str, Path]:
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
                 continue
+            if node.value.endswith("."):  # the fixed part of a key built with an f-string
+                continue
             if KEY_PATTERN.match(node.value) and node.value not in NOT_KEYS:
                 found.setdefault(node.value, path)
     return found
@@ -53,6 +56,8 @@ def declared_keys() -> set[str]:
     """Keys that adapters declare (titles, columns, relations) or that are built at run time."""
     keys = {f"status.{state.value}" for state in LoadState}
     keys |= {f"weekday.{day}" for day in range(7)}
+    keys |= {f"org.step.{action.value}" for action in Action}
+    keys |= {f"org.mark.{mark.value}" for mark in Mark}
     for adapter in registry.all():
         keys |= {adapter.title, adapter.category}
         keys |= {column.label for column in adapter.columns}

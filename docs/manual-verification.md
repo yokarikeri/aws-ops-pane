@@ -5,7 +5,7 @@
 | 項目 | 内容 |
 | --- | --- |
 | 作るもの | メンバーアカウント 1 つ、VPC 2、サブネット 7、ルートテーブル 2、インターネットゲートウェイ 1。任意で、権限を絞った IAM ロール 1 |
-| 費用 | かからない。ここで作るリソースに時間課金のものは無い |
+| 費用 | §4 と §5 で作るリソースにはかからない。§2.1 のランディングゾーンは AWS Config などの費用がかかり続ける |
 | 所要時間 | アカウント作成に数分、リソース作成に 1 分ほど |
 | 片付け | `down.sh` でリソースをすべて削除する。アカウントは残る |
 
@@ -20,6 +20,33 @@ Phase 02 で扱う EC2 やロードバランサーは費用がかかるため、
 すでに検証に使えるメンバーアカウントがあるなら、§2 を飛ばして §3 から始めてよい。
 
 ## 2. メンバーアカウントを作る
+
+2 つの方法がある。通常は §2.1 を使う。§2.2 は、Control Tower を使わずにアカウントを 1 つだけ作りたい場合の簡易な方法。
+
+### 2.1 `aws-ops-pane org` で組織ごと用意する
+
+OU、ログ用・監査用・検証用のアカウント、Control Tower のランディングゾーン、SCP、Identity Center の割り当てを、1 つの定義から作る。仕様は [specs/10-organization.md](specs/10-organization.md)。
+
+```sh
+# 定義のひな形を ~/.config/aws-ops-pane/org.yaml に書き出し、内容を確かめて編集する
+# (メールアドレス、リージョン、グループの members に自分の Identity Center ユーザー名)
+mise run run -- org init --management-account-id <管理アカウント ID> --email <you@example.com>
+
+mise run run -- org status --profile <管理プロファイル>   # 現状 (読み取りのみ)
+mise run run -- org plan   --profile <管理プロファイル>   # 差分 (読み取りのみ)
+mise run run -- org apply  --profile <管理プロファイル>   # 管理アカウント ID の入力で適用
+mise run run -- org profiles --profile <管理プロファイル> --sso-session <SSO セッション名>
+```
+
+- 費用: AWS Config の記録と S3 の保管に費用がかかり続ける。アカウント数と統制リージョン数に応じて増える。
+- 所要時間: ランディングゾーンの作成に 30 - 60 分ほど。途中で失敗しても、原因を直して `org apply` をもう一度実行すれば、残りから続く。
+- 段階を分けたいときは `--stage` を使う (例: `--stage organization --stage ou --stage account`)。
+- 作成中、監査用アカウントのアドレスに SNS の購読確認メールが届く。通知が要る場合だけ承認する。
+- Identity Center の MFA は API で設定できない。コンソールの「設定」>「認証」で確かめる。
+
+最後のコマンドが罫線の間に出力したプロファイルを `~/.aws/config` に足し (設定済みのものは出力されない)、検証用アカウントのもの (`aop-verify-aop-admin`) を、以降の `aop-verify` の代わりに使う。§3 は飛ばしてよい。
+
+### 2.2 スクリプトでアカウントを 1 つだけ作る
 
 未使用のメールアドレスが 1 つ要る。メールサービスが対応していれば、`you+aop-verify@example.com` のような別名でよい。
 

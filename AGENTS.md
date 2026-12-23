@@ -16,35 +16,38 @@
 
 ## コマンド
 
-| 目的 | コマンド |
-| --- | --- |
-| ツール導入 | `mise install` |
-| 依存導入 | `mise run setup` |
-| 品質ゲート (必須) | `mise run check` |
-| 整形 + 自動修正 | `mise run format` |
-| テストのみ | `mise run test` (絞り込み: `uv run pytest tests/core -k graph`) |
-| 起動 | `mise run run -- --profile <name>` |
-| Textual 開発モード | `mise run dev` と `mise run console` |
-| AWS Emulator の更新 | `mise run emulator:update` (検証のみなら `-- --check`) |
+| 目的                | コマンド                                                        |
+| ------------------- | --------------------------------------------------------------- |
+| ツール導入          | `mise install`                                                  |
+| 依存導入            | `mise run setup`                                                |
+| 品質ゲート (必須)   | `mise run check`                                                |
+| 整形 + 自動修正     | `mise run format`                                               |
+| テストのみ          | `mise run test` (絞り込み: `uv run pytest tests/core -k graph`) |
+| 起動                | `mise run run -- --profile <name>`                              |
+| Textual 開発モード  | `mise run dev` と `mise run console`                            |
+| AWS Emulator の更新 | `mise run emulator:update` (検証のみなら `-- --check`)          |
 
 コミット前フック (`.githooks/pre-commit`) が `mise run check` を実行する。`mise run setup` で有効になる。
 
 依存の追加は `uv add <pkg>` / `uv add --dev <pkg>`。`pyproject.toml` を手で編集した場合は `uv lock` を実行する。
 
+本ツール開発における検証環境の再認証が必要な場合は `( export BROWSER=wsl-browse-chrome; aws sso login --sso-session <name> )` (WSL 内から Windows の Chrome を起動して認証) を実行する。
+
 ## アーキテクチャ上の必須ルール
 
 パッケージは `src/aws_ops_pane/` 配下。依存方向は下表のとおりで、逆向きの import は禁止 (`tests/test_architecture.py` が検査する)。
 
-| パッケージ | 役割 | import してよいもの |
-| --- | --- | --- |
-| `core` | モデル、グラフ、レジストリ、正規化、i18n、時刻整形 | 標準ライブラリ、`pydantic`、`jmespath`、`locales` (カタログの読み込み) |
-| `config` | 設定ファイル・状態ファイル・パス | `core` |
-| `aws` | セッション、クライアント、認証、並列取得 | `core`、`config`、`boto3` / `botocore` |
-| `resources` | リソース種別ごとのアダプタとミューテータ | `core`、`aws` |
-| `views` | 複合ビュー定義 | `core` |
-| `audit` | スナップショット保存、Git 操作 | `core`、`config` |
-| `mutation` | 変更ドキュメント、検証ゲート、計画、実行 | `core`、`config`、`aws`、`audit`、`ruamel.yaml` |
-| `tui` | 画面、ウィジェット、ナビゲーション | 上記すべて、`textual` |
+| パッケージ  | 役割                                                        | import してよいもの                                                    |
+| ----------- | ----------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `core`      | モデル、グラフ、レジストリ、正規化、i18n、時刻整形          | 標準ライブラリ、`pydantic`、`jmespath`、`locales` (カタログの読み込み) |
+| `config`    | 設定ファイル・状態ファイル・パス                            | `core`                                                                 |
+| `aws`       | セッション、クライアント、認証、並列取得                    | `core`、`config`、`boto3` / `botocore`                                 |
+| `resources` | リソース種別ごとのアダプタとミューテータ                    | `core`、`aws`                                                          |
+| `views`     | 複合ビュー定義                                              | `core`                                                                 |
+| `audit`     | スナップショット保存、Git 操作                              | `core`、`config`                                                       |
+| `mutation`  | 変更ドキュメント、検証ゲート、計画、実行                    | `core`、`config`、`aws`、`audit`、`ruamel.yaml`                        |
+| `org`       | マルチアカウント基盤の定義、計画、適用 (`aws-ops-pane org`) | `core`、`config`、`aws`、`ruamel.yaml`                                 |
+| `tui`       | 画面、ウィジェット、ナビゲーション                          | 上記すべて、`textual`                                                  |
 
 - `textual` と `rich` を import してよいのは `tui` だけ。`boto3` / `botocore` は `aws`・`resources`・`mutation` だけ。
 - AWS API の呼び出しは同期 (boto3)。UI スレッドから直接呼ばず、Textual のスレッドワーカー経由にする。
@@ -64,7 +67,6 @@
 ## 安全ルール (必ず守る)
 
 - **実 AWS に対して変更系 API を実行しない。** 開発・テストでの AWS 呼び出しは moto、botocore `Stubber`、AWS Emulator に限る。実アカウントでの動作確認はユーザーが行う。
-- **認証操作をしない。** `aws sso login` などのログインはユーザーが実行する。認証が切れていたら、その旨を伝えて止まる。
 - AWS Emulator を使う前に `aws sts get-caller-identity` がアカウント `000000000000` を返すことを確認する。それ以外なら実 AWS に向いているので中止する。
 - TLS 検証を無効化しない (`verify=False`、`--no-verify-ssl` は禁止)。
 - 実在のアカウント ID、ARN、プロファイル名、SSO セッション名、認証情報をコード・テスト・ドキュメント・コミットに含めない。例示には `123456789012` と架空の名前を使う。

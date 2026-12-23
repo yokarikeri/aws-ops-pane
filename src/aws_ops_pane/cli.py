@@ -14,6 +14,7 @@ from aws_ops_pane.config.startup import CliArgs, resolve_startup
 from aws_ops_pane.config.state import load_state
 from aws_ops_pane.core import i18n, timefmt
 from aws_ops_pane.core.errors import ConfigError
+from aws_ops_pane.org import cli as org_cli
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -29,11 +30,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--audit-dir", metavar="DIR", help="directory of the audit repository")
     parser.add_argument("--lang", help="display language for this run")
     parser.add_argument("--tz", help="display time zone for this run (IANA name or 'local')")
+    org_cli.add_parser(parser.add_subparsers(dest="command", metavar="COMMAND"))
     return parser
 
 
 def parse_args(argv: Sequence[str] | None) -> CliArgs:
-    namespace = build_parser().parse_args(argv)
+    return _cli_args(build_parser().parse_args(argv))
+
+
+def _cli_args(namespace: argparse.Namespace) -> CliArgs:
     return CliArgs(
         profile=namespace.profile,
         region=namespace.region,
@@ -62,7 +67,8 @@ def setup_logging() -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = parse_args(argv)
+    namespace = build_parser().parse_args(argv)
+    args = _cli_args(namespace)
     try:
         settings = load_settings(paths.config_file(args.config))
         startup = resolve_startup(args, os.environ, load_state(paths.state_file()), settings)
@@ -74,7 +80,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     timefmt.set_timezone(startup.timezone)
     timefmt.set_datetime_format(settings.ui.datetime_format)
 
-    # Imported late so that --version and config errors do not pay for boto3 and Textual.
+    if namespace.command == "org":
+        return org_cli.run(namespace, settings, os.environ)
+
+    # Imported late so that --version and config errors do not pay for Textual.
     from aws_ops_pane import resources  # noqa: F401  (registers the adapters)
     from aws_ops_pane.core.registry import registry
     from aws_ops_pane.tui.app import OpsPaneApp

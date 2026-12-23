@@ -15,6 +15,7 @@
 | [07-config.md](07-config.md) | `CFG` | 設定ファイル、状態ファイル、コマンドライン | 01 |
 | [08-resource-catalog.md](08-resource-catalog.md) | `CAT` | 種別ごとの API、列、リレーション、変更可否 | 01 - 04 |
 | [09-dev-environment.md](09-dev-environment.md) | `DEV` | 開発環境、`pyproject.toml`、テスト、品質ゲート | 01 |
+| [10-organization.md](10-organization.md) | `ORG` | マルチアカウント基盤 (Organizations、Control Tower、IdC) の構築と保守 | 05 |
 
 ## 書き方
 

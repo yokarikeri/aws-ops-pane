@@ -17,6 +17,7 @@ ALLOWED: dict[str, set[str]] = {
     "views": {"core"},
     "audit": {"core", "config"},
     "mutation": {"core", "config", "aws", "audit"},
+    "org": {"core", "config", "aws"},
     "tui": {"core", "config", "aws", "resources", "views", "audit", "mutation"},
     "locales": set(),
 }
@@ -26,7 +27,7 @@ RESTRICTED: dict[str, set[str]] = {
     "rich": {"tui"},
     "boto3": {"aws", "resources", "mutation"},
     "botocore": {"aws", "resources", "mutation"},
-    "ruamel": {"mutation"},
+    "ruamel": {"mutation", "org"},
 }
 
 
