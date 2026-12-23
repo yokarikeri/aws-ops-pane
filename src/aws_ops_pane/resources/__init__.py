@@ -14,6 +14,7 @@ ADAPTER_MODULES = (
     "aws_ops_pane.resources.ec2.network_interface",
     "aws_ops_pane.resources.ec2.elastic_ip",
     "aws_ops_pane.resources.ec2.instance",
+    "aws_ops_pane.resources.ec2.image",
     "aws_ops_pane.resources.ec2.volume",
 )
 

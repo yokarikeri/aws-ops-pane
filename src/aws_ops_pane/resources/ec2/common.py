@@ -1,6 +1,7 @@
 """Helpers shared by the EC2 adapters."""
 
 from collections.abc import Iterator
+from datetime import datetime
 from typing import Any
 
 from aws_ops_pane.core.adapter import FetchContext
@@ -10,6 +11,11 @@ from aws_ops_pane.core.timefmt import now_utc
 
 def tags_of(raw: dict[str, Any], field: str = "Tags") -> dict[str, str]:
     return {str(tag["Key"]): str(tag.get("Value", "")) for tag in raw.get(field) or []}
+
+
+def iso_datetime(value: object) -> datetime | None:
+    """Parse the timestamps that EC2 returns as text (``2026-01-02T03:04:05.000Z``)."""
+    return datetime.fromisoformat(value) if isinstance(value, str) and value else None
 
 
 def paginate(ctx: FetchContext, operation: str, result_key: str, **params: Any) -> Iterator[Any]:

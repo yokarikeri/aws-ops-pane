@@ -69,13 +69,12 @@ def test_instance_and_everything_around_it(ec2: Any) -> None:  # CAT-03
         "vpc": "main",
         "subnet": "private-a",
         "security_groups": "web",
-        "image": IMAGE,
     }.items():
         assert cell(graph, instance, column) == expected, column
     assert str(cell(graph, instance, "private_ip")).startswith("10.0.1.")
     assert isinstance(cell(graph, instance, "launched_at"), datetime)
     (image,) = graph.refs(instance)["image"]
-    assert image.resolved is False  # AMIs are not loaded yet; the reference is kept (RES-05)
+    assert image.resolved is True and image.key.id == IMAGE
 
     # both ends name each other, yet every target is listed once
     enis = _targets(graph, instance, "network_interfaces")
