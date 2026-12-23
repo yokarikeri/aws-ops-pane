@@ -33,6 +33,20 @@ def test_command_detection(
     assert [command.name for command in found] == expected
 
 
+@pytest.mark.parametrize(
+    ("content", "encoding"), [(b"MZ\x90\x00", "utf-16-le"), (b"#!/bin/sh\n", "utf-8")]
+)
+def test_encoding_for_clip_exe(tmp_path: Path, content: bytes, encoding: str) -> None:
+    """A wrapper script named clip.exe cut the text after one character when given UTF-16."""
+    program = tmp_path / "clip.exe"
+    program.write_bytes(content)
+    environ = {"WSL_DISTRO_NAME": "x"}
+    (command,) = clipboard.find_commands(
+        environ, lambda name: str(program) if name == "clip.exe" else None
+    )
+    assert command.encoding == encoding
+
+
 def test_copy_uses_the_first_command_that_works(tmp_path: Path) -> None:
     target = tmp_path / "clip"
     code = f"import sys; open({str(target)!r}, 'wb').write(sys.stdin.buffer.read())"

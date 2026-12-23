@@ -156,7 +156,7 @@ class ViewState:
 
 クリップボードへの書き込みは次の順で試し、最初に使えたものを使う。
 
-1. 外部コマンド。`PATH` にあるものを使う: WSL なら `clip.exe` (UTF-16LE で渡す)、Wayland なら `wl-copy`、X11 なら `xclip` / `xsel`、macOS なら `pbcopy`。
+1. 外部コマンド。`PATH` にあるものを使う: WSL なら `clip.exe` (Windows の実行ファイルなら BOM なしの UTF-16LE、同名のラッパースクリプトなら UTF-8 で渡す)、Wayland なら `wl-copy`、X11 なら `xclip` / `xsel`、macOS なら `pbcopy`。
 2. コマンドが見つからないか、すべて失敗したら OSC 52 (`App.copy_to_clipboard`)。端末によっては効かず、成否も分からない。その場合があることを許容し、通知に OSC 52 を使った旨を出す。
 
 設定で手段を固定できる ([07-config.md](07-config.md))。

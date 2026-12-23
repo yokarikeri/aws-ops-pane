@@ -6,6 +6,7 @@ import shutil
 import subprocess
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 from aws_ops_pane.core.errors import AppError
@@ -30,7 +31,7 @@ class ClipboardCommand:
         return self.argv[0]
 
 
-_WSL = ClipboardCommand(("clip.exe",), "utf-16-le")
+_WSL = "clip.exe"
 _WAYLAND = ClipboardCommand(("wl-copy",))
 _X11 = (
     ClipboardCommand(("xclip", "-selection", "clipboard")),
@@ -39,11 +40,23 @@ _X11 = (
 _MACOS = ClipboardCommand(("pbcopy",))
 
 
+def _wsl_command(path: str) -> ClipboardCommand:
+    """The Windows program reads UTF-16LE. A wrapper script of that name takes plain UTF-8."""
+    try:
+        with Path(path).open("rb") as handle:
+            is_windows_program = handle.read(2) == b"MZ"
+    except OSError:
+        is_windows_program = True
+    return ClipboardCommand((_WSL,), "utf-16-le" if is_windows_program else "utf-8")
+
+
 def find_commands(
     environ: Mapping[str, str] = os.environ, which: Callable[[str], str | None] = shutil.which
 ) -> list[ClipboardCommand]:
     """Usable commands, best first."""
-    candidates = [_WSL] if "WSL_DISTRO_NAME" in environ else []
+    candidates: list[ClipboardCommand] = []
+    if "WSL_DISTRO_NAME" in environ and (path := which(_WSL)):
+        candidates.append(_wsl_command(path))
     if environ.get("WAYLAND_DISPLAY"):
         candidates.append(_WAYLAND)
     if environ.get("DISPLAY"):
