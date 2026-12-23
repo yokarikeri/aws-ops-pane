@@ -41,8 +41,8 @@
 ## D. 確認と締め
 
 - [x] **P2-17 性能の実測**。500 件程度のリソースで、取得時間と一覧の操作感を測る。IAM ロールの取得時間も測る。リソース数が多いときに警告を出すかを決める。結果を `lessons.md` に書き、必要なら対策をタスクにする
-- [ ] **P2-18 AWS Emulator の結合テスト** (P1-15 で採用を決定)。先に Emulator を最新へ更新する (`sudo` が要るので利用者に確認)。起動手順、環境変数、`@pytest.mark.emulator` のテスト、mise のタスク。対象は [09-dev-environment §3.6](../../docs/specs/09-dev-environment.md) で WILL WORK の操作だけ (ENI と自己所有 AMI は外す)。Phase 02 で新たに使う `elbv2:DescribeTags` と IAM の詳細取得は、使う前に同じ手順で確認する。要件: DEV-07
-  - 状況 (2026-12-24): Emulator の更新待ち (1.0.487 → 1.0.1371)。`sudo` がパスワードを求めるため、利用者が `mise run emulator:update` を実行する。その後に互換性の判定を取り直してから実装する。
+- [x] **P2-18 AWS Emulator の結合テスト** (P1-15 で採用を決定)。先に Emulator を最新へ更新する (`sudo` が要るので利用者に確認)。起動手順、環境変数、`@pytest.mark.emulator` のテスト、mise のタスク。対象は [09-dev-environment §3.6](../../docs/specs/09-dev-environment.md) で WILL WORK の操作だけ。Phase 02 で新たに使う `elbv2:DescribeTags` と IAM の詳細取得は、使う前に同じ手順で確認する。要件: DEV-07
+  - 結果 (2026-12-24): v1.0.1371 で判定を取り直した。ENI は使えるようになり、`DescribeImages` だけが未確認。`mise run test:emulator` (5 件) で、AMI を除く 14 種別の取得とリレーション、IAM ロールの詳細を確認した
 - [x] **P2-20 検証用環境に Phase 02 のリソースを足す**。`scripts/verify-env/` に、EC2 インスタンス、ENI、EIP、EBS ボリューム、セキュリティグループ、インスタンスプロファイルと IAM ロール、ALB、リスナー、ルール、ターゲットグループを作るスクリプトと削除を足す。時間課金があるので、費用の目安と「確認が済んだらすぐ消す」ことを [docs/manual-verification.md](../../docs/manual-verification.md) に書く。AWS Emulator で通してから渡す
   - 結果 (2026-12-24): 検証用のメンバーアカウントで直接作成し、全種別の表示を AWS CLI の結果と照合して一致した。確認後に削除済み。実 AWS での操作が許可されたため、Emulator では通していない
 - [x] **P2-21 取得中の終了**。進行中の API 呼び出しを待たずにプロセスを終える方法を決めて実装する (Phase 01 のバックログから)。要件: RES-06

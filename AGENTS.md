@@ -25,6 +25,7 @@
 | テストのみ          | `mise run test` (絞り込み: `uv run pytest tests/core -k graph`) |
 | 起動                | `mise run run -- --profile <name>`                              |
 | Textual 開発モード  | `mise run dev` と `mise run console`                            |
+| Emulator の結合テスト | `mise run test:emulator` (任意。専用の Emulator を起動して止める) |
 | AWS Emulator の更新 | `mise run emulator:update` (検証のみなら `-- --check`)          |
 
 コミット前フック (`.githooks/pre-commit`) が `mise run check` を実行する。`mise run setup` で有効になる。

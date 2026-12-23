@@ -89,7 +89,7 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-ra --strict-markers -m 'not emulator'"
-markers = ["emulator: requires a running AWS Emulator (opt-in)"]
+markers = ["emulator: starts a private AWS Emulator (opt-in)"]
 ```
 
 補足:
@@ -110,6 +110,7 @@ markers = ["emulator: requires a running AWS Emulator (opt-in)"]
 | `mise run lint` | `ruff format --check` と `ruff check` |
 | `mise run typecheck` | `uv run mypy` |
 | `mise run test` | `uv run pytest` |
+| `mise run test:emulator` | AWS Emulator を使う結合テスト (§3.6)。`check` には含めない |
 | `mise run check` | `lint`、`typecheck`、`test` をすべて実行 |
 
 ### 3.3.1 コミット前フック
@@ -125,6 +126,7 @@ markers = ["emulator: requires a running AWS Emulator (opt-in)"]
 tests/
   conftest.py            # ダミーの認証情報、AWS 設定ファイルの隔離、言語とタイムゾーンの初期化
   core/ config/ aws/ resources/ mutation/ audit/ tui/
+  emulator/              # AWS Emulator を使う結合テスト (任意、§3.6)
   test_architecture.py
   test_locales.py
 ```
@@ -160,52 +162,57 @@ tests/
 
 ### 3.6 AWS Emulator の位置づけ
 
-moto とは別の実装で読み取り系の操作を確かめる、任意の結合テスト層として採用する (P1-15 の結論)。既定のテスト実行には含めず、`@pytest.mark.emulator` を付けて明示的に実行する。実装は P2-18。
+moto とは別の実装で読み取り系の操作を確かめる、任意の結合テスト層として使う (P1-15 で採用、P2-18 で実装)。既定のテスト実行には含めず、`mise run test:emulator` で明示的に実行する。
 
-**互換性チェックの結果 (2026-11-17)**
+**互換性チェックの結果 (2026-12-24)**
 
-`aws-emulator` スキルの手順で、操作ごとに判定した。対象は確認時点の最新リリース v1.0.471 (レポートのコミット `91eb64ca`、採点 2026-11-16、sha256 `1d6efe5e…00cb2ec`)、トレース集のコミットは `4df2823b`。開発機の Emulator は同日に 1.0.487 へ更新済み。**この表は v1.0.471 に対する判定であり、1.0.487 では取り直していない。** P2-18 の着手時に、その時点の最新リリースで取り直す。
+`aws-emulator` スキルの手順で、操作ごとに判定した。対象は確認時点の最新リリース v1.0.1371 (開発機の版と同じ。レポートのコミット `0749643a`、採点 2026-12-23、sha256 `3c86a1a2…5260c4`)、トレース集のコミットは `f50b34c6`。WILL WORK の根拠のトレースはすべて passed。
 
 | 操作 | 判定 | 根拠のトレース |
 | --- | --- | --- |
-| `sts:GetCallerIdentity` | WILL WORK | `sts/get-caller-identity-is-stable-across-calls`、`sts/get-caller-identity-reflects-iam-user` (ともに passed) |
-| `ec2:DescribeRegions` | WILL WORK | `ec2/op-contract-describe-regions` (passed) |
-| `ec2:DescribeVpcs` | WILL WORK | `ec2/op-contract-describe-vpcs` (passed) |
-| `ec2:DescribeSubnets` | WILL WORK | `ec2/vpc-subnet-create-describe-delete-lifecycle` (passed) |
-| `ec2:DescribeRouteTables` | WILL WORK | `ec2/op-contract-describe-route-tables` (passed) |
-| `ec2:DescribeSecurityGroups` | WILL WORK | `ec2/security-group-authorize-revoke-ingress` (passed) |
-| `ec2:DescribeInstances` | WILL WORK | `ec2/create-tags-and-filter-describe-instances` (passed) |
-| `ec2:DescribeNetworkInterfaces` | **WILL NOT WORK** (FAILING_TRACE) | `ec2/describe-network-interfaces-contract` (mismatch) |
-| `ec2:DescribeAddresses` | WILL WORK | `ec2/op-contract-describe-addresses` (passed) |
-| `ec2:DescribeImages` (`ImageIds` 指定) | WILL WORK | `ec2/op-contract-describe-images` (passed) |
-| `ec2:DescribeImages` (`Owners=self`) | **WILL NOT WORK** (UNVERIFIED) | 直接のトレースなし (自己所有の一覧を主題にしたものが無い) |
-| `ec2:DescribeVolumes` | WILL WORK | `ec2/op-contract-describe-volumes` (passed) |
-| `elbv2:DescribeLoadBalancers` | WILL WORK | `elbv2/op-contract-describe-load-balancers` (passed) |
-| `elbv2:DescribeListeners` | WILL WORK | `elbv2/op-contract-describe-listeners` (passed) |
-| `elbv2:DescribeRules` | WILL WORK | `elbv2/describe-rules-returns-priority-ordered` (passed) |
-| `elbv2:DescribeTargetGroups` | WILL WORK | `elbv2/op-contract-describe-target-groups` (passed) |
-| `elbv2:DescribeTargetHealth` | WILL WORK | `elbv2/register-targets-and-describe-health` (passed) |
-| `iam:ListRoles` | WILL WORK | `iam/op-contract-list-roles`、`iam/list-roles-includes-created` (ともに passed) |
-| `iam:ListInstanceProfiles` | WILL WORK | `iam/op-contract-list-instance-profiles` (passed) |
-| `iam:ListAccountAliases` | WILL WORK | `iam/list-account-aliases-contract` (passed) |
+| `sts:GetCallerIdentity` | WILL WORK | `sts/get-caller-identity-is-stable-across-calls` |
+| `ec2:DescribeRegions` | WILL WORK | `ec2/op-contract-describe-regions` |
+| `ec2:DescribeVpcs` | WILL WORK | `ec2/op-contract-describe-vpcs` |
+| `ec2:DescribeSubnets` | WILL WORK | `ec2/op-contract-describe-subnets-notfound-rejected`、`ec2/vpc-subnet-create-describe-delete-lifecycle` |
+| `ec2:DescribeRouteTables` | WILL WORK | `ec2/op-contract-describe-route-tables` |
+| `ec2:DescribeSecurityGroups` | WILL WORK | `ec2/security-group-authorize-revoke-ingress` |
+| `ec2:DescribeInstances` | WILL WORK | `ec2/create-tags-and-filter-describe-instances` |
+| `ec2:DescribeNetworkInterfaces` | WILL WORK | `ec2/describe-network-interfaces-contract` |
+| `ec2:DescribeAddresses` | WILL WORK | `ec2/op-contract-describe-addresses` |
+| `ec2:DescribeImages` (`Owners=self`、`IncludeDeprecated=True`) | **WILL NOT WORK** (UNVERIFIED) | 直接のトレースなし |
+| `ec2:DescribeImages` (`image-id` フィルタ、`IncludeDeprecated=True`) | **WILL NOT WORK** (UNVERIFIED) | 直接のトレースなし |
+| `ec2:DescribeVolumes` | WILL WORK | `ec2/op-contract-describe-volumes` |
+| `elbv2:DescribeLoadBalancers` | WILL WORK | `elbv2/op-contract-describe-load-balancers` |
+| `elbv2:DescribeListeners` | WILL WORK | `elbv2/op-contract-describe-listeners` |
+| `elbv2:DescribeRules` | WILL WORK | `elbv2/describe-rules-returns-priority-ordered` |
+| `elbv2:DescribeTargetGroups` | WILL WORK | `elbv2/op-contract-describe-target-groups` |
+| `elbv2:DescribeTargetHealth` | WILL WORK | `elbv2/register-targets-and-describe-health` |
+| `elbv2:DescribeTags` | WILL WORK | `elbv2/op-contract-describe-tags` |
+| `iam:ListRoles` | WILL WORK | `iam/op-contract-list-roles`、`iam/list-roles-includes-created`、`iam/get-role-returns-tags-list-roles-omits-them` |
+| `iam:GetRole` | WILL WORK | `iam/get-role-returns-tags-list-roles-omits-them` |
+| `iam:ListAttachedRolePolicies` | WILL WORK | `iam/op-contract-list-attached-role-policies-multi-attach-detach` |
+| `iam:ListRolePolicies` | WILL WORK | `iam/list-role-inline-policies` |
+| `iam:ListInstanceProfiles` | WILL WORK | `iam/op-contract-list-instance-profiles` |
+| `iam:ListAccountAliases` | WILL WORK | `iam/list-account-aliases-contract` |
 
-判定を変えるもの: ENI は上記トレースが passed になること。自己所有 AMI は、`Owners=self` の一覧を主題にしたトレースがトレース集に入り、それが passed になること。
+`DescribeImages` の判定が変わる条件: 本ツールと同じ引数の組み合わせを確かめるトレースがトレース集に入り、それが passed になること。
 
-未確認の操作 (使う時点で同じ手順で確認する): `elbv2:DescribeTags`、`iam:GetRole`、`iam:ListAttachedRolePolicies`、`iam:ListRolePolicies`、および Phase 03 以降の変更系の操作すべて。
+Phase 03 以降の変更系の操作は未確認。使う時点で、同じ手順を最新リリースで行って確認する。
+
+**テストの構成 (`tests/emulator/`)**
+
+- `mise run test:emulator` が、テスト専用の Emulator を空きポートと一時的な `HOME` で起動し、終わったら止める。利用者が起動している Emulator と `~/.aws` には触れない。利用統計の送信は切る (`-t off`)。`aws-emulator` が無ければ、スキップせずに失敗する。
+- 接続はアプリと同じ経路 (`connect()`) で行う。アカウントが `000000000000` でないか、接続先が起動した Emulator でなければ、リソースを作る前に中止する。
+- 1 組のリソースを作り、`load_graph()` と IAM ロールの詳細取得の結果を確かめる。判定の対象は読み取りだけで、準備に使う作成系の操作は判定していない。準備が失敗したら、本ツールの不具合とは限らない。
 
 **使うときの決まり**
 
-- 結合テストの対象は、上の表で WILL WORK の操作だけにする。ENI (`ec2.network-interface`) と自己所有 AMI の取得は対象から外し、moto と `Stubber` で検証する。
-- Emulator の制約: アカウントは `000000000000` の 1 つ、リージョンごとの分離なし、状態はメモリ上のみ、リクエストを拒否しない (権限不足の経路は試せない)。
-- テストの前に `aws sts get-caller-identity` が `000000000000` を返すことを確認する。それ以外なら実 AWS に向いているので中止する。
+- 確かめる対象は、上の表で WILL WORK の操作だけにする。AMI (`ec2.image`) の取得は外し、moto と `Stubber` で検証する。
+- Emulator の制約: アカウントは `000000000000` の 1 つ、リージョンごとの分離なし、状態はメモリ上のみ、リクエストを拒否しない (権限不足の経路は試せない)。AWS との照合は `us-west-2` だけで行われているので、テストもこのリージョンを使う。
+- 手動で使うときは、先に `aws sts get-caller-identity` が `000000000000` を返すことを確認する。それ以外なら実 AWS に向いているので中止する。
 - 実行ごとに生成される設定・認証情報・証明書はコミットしない。TLS 検証は無効にしない。
 - 更新は `mise run emulator:update` (`scripts/update-aws-emulator.sh`) で行う。パッケージ・署名・公開鍵を取得し、鍵のフィンガープリント (`98BC F336 A3BE 53B7 34E9 67C5 2E5B F49B D940 F624`) と署名を検証してから、`sudo apt-get install` する。`-- --check` を付けると検証だけを行う。起動中の Emulator があると止まる (更新で状態が消えるため)。
 - 更新は確認なしで行ってよい (2026-11-17 にユーザーが許可)。
-
-**実際に動かした結果 (2026-11-17、Emulator 1.0.487)**
-
-- 本ツールの取得経路 (`sts:GetCallerIdentity`、`ec2:DescribeVpcs` / `DescribeSubnets` / `DescribeRouteTables`) で、Emulator 上のリソースを一覧・関連ジャンプ・詳細まで表示できた。
-- [手動確認用のスクリプト](../manual-verification.md) の作成と削除が通った。使った操作は、VPC・サブネット・ルートテーブル・インターネットゲートウェイの作成と削除、追加 CIDR の関連付け、IAM ロールの作成と削除。
 
 ### 3.7 手動確認
 
