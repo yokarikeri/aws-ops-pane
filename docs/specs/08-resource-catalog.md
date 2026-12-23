@@ -91,8 +91,8 @@
 | ID / 名前 | `TargetGroupArn` / `TargetGroupName` |
 | 列 | **Name**、**Protocol**、**Port**、**ターゲットタイプ**、**健全 / 全体**、**VPC**、ヘルスチェック (要約)、ロードバランサー、ARN、Tags |
 | 詳細 | ターゲットの表 (ID、ポート、AZ、健全性、理由) |
-| リレーション | `vpc`。`load_balancers` (`LoadBalancerArns[]`)。`target_instances` → `ec2.instance` (ターゲットタイプが instance のとき)。`target_enis` → `ec2.network-interface` (関数: ターゲットタイプが ip のとき、プライベート IP が一致する ENI) |
-| 備考 | 健全性は変化しやすいため、正規化 JSON から除く (`volatile_paths`)。登録ターゲットの一覧は含める |
+| リレーション | `vpc`。`load_balancers` (`LoadBalancerArns[]`)。`target_instances` → `ec2.instance` (ターゲットタイプが instance のとき)。`target_enis` → `ec2.network-interface` (関数: ターゲットタイプが ip のとき、同じ VPC でプライベート IP が一致する ENI)。`target_load_balancers` → `elbv2.load-balancer` (ターゲットタイプが alb のとき) |
+| 備考 | 健全性の応答は `TargetHealthDescriptions` として `raw` に付与する。健全性は変化しやすいため、正規化 JSON から除く (`volatile_paths`)。登録ターゲットの一覧は含める |
 
 #### `ec2.security-group` — セキュリティグループ
 

@@ -16,6 +16,7 @@ ADAPTER_MODULES = (
     "aws_ops_pane.resources.elbv2.load_balancer",
     "aws_ops_pane.resources.elbv2.listener",
     "aws_ops_pane.resources.elbv2.listener_rule",
+    "aws_ops_pane.resources.elbv2.target_group",
     "aws_ops_pane.resources.ec2.instance",
     "aws_ops_pane.resources.ec2.image",
     "aws_ops_pane.resources.ec2.volume",
