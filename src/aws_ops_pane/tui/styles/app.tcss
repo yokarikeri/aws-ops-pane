@@ -161,7 +161,7 @@ PickerScreen, ConfirmScreen, HelpScreen {
     color: $text-muted;
 }
 
-#picker-list {
+#picker-list, #columns-list {
     height: auto;
     max-height: 20;
     border: none;

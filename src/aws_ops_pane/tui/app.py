@@ -62,7 +62,9 @@ class OpsPaneApp(App[None]):
             self.theme = theme
         else:
             log.warning("unknown theme in the config file: %s", theme)
-        self._main.sidebar_collapsed = self.services.load_state().ui.sidebar_collapsed
+        state = self.services.load_state()
+        self._main.sidebar_collapsed = state.ui.sidebar_collapsed
+        self._main.view_prefs = dict(state.views)
         self.push_screen(self._main)
         self.call_after_refresh(self._start)
 
@@ -160,6 +162,12 @@ class OpsPaneApp(App[None]):
     def on_main_screen_sidebar_toggled(self, event: MainScreen.SidebarToggled) -> None:
         def remember(state: AppState) -> None:
             state.ui.sidebar_collapsed = event.collapsed
+
+        self._update_state(remember)
+
+    def on_main_screen_view_prefs_changed(self, event: MainScreen.ViewPrefsChanged) -> None:
+        def remember(state: AppState) -> None:
+            state.views[event.view_id] = event.prefs
 
         self._update_state(remember)
 

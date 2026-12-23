@@ -648,7 +648,7 @@ async def test_hidden_columns_are_counted_and_still_searched() -> None:  # TUI-1
 
 async def test_key_hints_drop_the_least_important_first() -> None:  # TUI-11
     app = make_app(FakeServices())
-    async with app.run_test(size=(110, 24)) as pilot:
+    async with app.run_test(size=(130, 24)) as pilot:
         await settle(app, pilot)
         assert "q Quit" in static_text(app, "#key-hints")
         for width in (80, 60, 40):

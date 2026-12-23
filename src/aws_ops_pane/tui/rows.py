@@ -1,6 +1,6 @@
 """Table rows: building, filtering and sorting (docs/specs/03-tui-ux.md §3.4)."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from aws_ops_pane.core.adapter import ColumnDef
@@ -19,8 +19,10 @@ class Row:
     haystack: str
 
 
-def visible_columns(view: ViewDef) -> tuple[ColumnDef, ...]:
-    return tuple(column for column in view.columns if column.default)
+def visible_columns(view: ViewDef, chosen: Collection[str] | None = None) -> tuple[ColumnDef, ...]:
+    """The chosen columns in definition order, or the default ones if none of them exists."""
+    picked = tuple(column for column in view.columns if chosen and column.key in chosen)
+    return picked or tuple(column for column in view.columns if column.default)
 
 
 def build_rows(

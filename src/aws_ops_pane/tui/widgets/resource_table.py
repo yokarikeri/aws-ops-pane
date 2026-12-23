@@ -15,7 +15,7 @@ from aws_ops_pane.core.view import SortDirection
 from aws_ops_pane.tui.rows import Row
 from aws_ops_pane.tui.widths import WidthSpec, fit, truncate
 
-_SORT_MARK: dict[SortDirection, str] = {"asc": " ▲", "desc": " ▼"}
+SORT_MARK: dict[SortDirection, str] = {"asc": " ▲", "desc": " ▼"}
 _SCROLLBAR = 2
 _SHORT_HEADER = 12
 _RIGHT_ALIGNED = frozenset({"number"})
@@ -51,7 +51,7 @@ class ResourceTable(DataTable[Text]):
     ) -> None:
         """Replace the content, fitting columns into ``available_width`` cells."""
         headers = [
-            t(column.label) + (_SORT_MARK[sort[1]] if sort and sort[0] == column.key else "")
+            t(column.label) + (SORT_MARK[sort[1]] if sort and sort[0] == column.key else "")
             for column in columns
         ]
         specs = [

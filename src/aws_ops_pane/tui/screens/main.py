@@ -14,17 +14,20 @@ from textual.screen import Screen
 from textual.widgets import DataTable, Input, OptionList, Static
 
 from aws_ops_pane.aws.context import AwsContext
+from aws_ops_pane.config.state import ViewPrefs
+from aws_ops_pane.core.adapter import ColumnDef
 from aws_ops_pane.core.graph import LoadState, LoadStatus, ResourceGraph
 from aws_ops_pane.core.i18n import t
 from aws_ops_pane.core.model import ResourceKey
 from aws_ops_pane.core.registry import AdapterRegistry
-from aws_ops_pane.core.view import ViewDef
+from aws_ops_pane.core.view import SortDirection, ViewDef
 from aws_ops_pane.tui.nav import NavStack, RelatedFilter, ViewState
 from aws_ops_pane.tui.rows import build_rows, filter_rows, sort_rows, visible_columns
+from aws_ops_pane.tui.screens.columns import ColumnsScreen, search_text
 from aws_ops_pane.tui.screens.detail import DetailScreen, EnrichFn, JumpRequest
 from aws_ops_pane.tui.screens.dialogs import PickerItem, PickerScreen
 from aws_ops_pane.tui.widgets.bars import ContextBar, KeyHints
-from aws_ops_pane.tui.widgets.resource_table import ResourceTable
+from aws_ops_pane.tui.widgets.resource_table import SORT_MARK, ResourceTable
 from aws_ops_pane.tui.widgets.sidebar import Sidebar
 
 BREADCRUMB_SEPARATOR = " \u203a "
@@ -40,6 +43,8 @@ class MainScreen(Screen[None]):
         Binding("enter", "detail", "action.detail", key_display="Enter"),
         Binding("r", "related", "action.related"),
         Binding("escape", "back", "action.back", key_display="Esc"),
+        Binding("s", "sort", "action.sort"),
+        Binding("c", "columns", "action.columns"),
         Binding("b", "toggle_sidebar", "action.sidebar"),
         Binding("tab", "app.focus_next", "action.focus_next", key_display="Tab", show=False),
     ]
@@ -50,6 +55,14 @@ class MainScreen(Screen[None]):
         def __init__(self, collapsed: bool) -> None:
             super().__init__()
             self.collapsed = collapsed
+
+    class ViewPrefsChanged(Message):
+        """The user chose other columns or another order for a view."""
+
+        def __init__(self, view_id: str, prefs: ViewPrefs) -> None:
+            super().__init__()
+            self.view_id = view_id
+            self.prefs = prefs
 
     def __init__(
         self,
@@ -70,6 +83,8 @@ class MainScreen(Screen[None]):
         """Fetches the lazy details of a resource. Set by the app; runs on a worker thread."""
         self.sidebar_collapsed = False
         """The user's choice for wide terminals. Set before mounting to restore it."""
+        self.view_prefs: dict[str, ViewPrefs] = {}
+        """Columns and order the user chose, by view. Set before mounting to restore them."""
         self._sidebar_overlay = False
 
     # ------------------------------------------------------------------ layout
@@ -236,11 +251,12 @@ class MainScreen(Screen[None]):
         if self._graph is None:
             table.clear(columns=True)
         else:
-            columns = visible_columns(view)
+            columns = self._columns(view)
+            sort = self._effective_sort(view, state)
             only = state.related.keys if state.related is not None else None
             all_rows = build_rows(view, self._graph, columns, only)
-            rows = sort_rows(filter_rows(all_rows, state.filter_text), columns, state.sort)
-            table.show(columns, rows, state.sort, self._available_width(), state.cursor)
+            rows = sort_rows(filter_rows(all_rows, state.filter_text), columns, sort)
+            table.show(columns, rows, sort, self._available_width(), state.cursor)
             shown, total, hidden = len(rows), len(all_rows), table.hidden_columns
         count = f"{shown} / {total}"
         if hidden:
@@ -289,7 +305,7 @@ class MainScreen(Screen[None]):
 
     def select_view(self, view_id: str) -> None:
         view = self._views[view_id]
-        self._nav.reset(ViewState(view.id, sort=view.default_sort))
+        self._nav.reset(ViewState(view.id, sort=self._saved_sort(view)))
         self._after_navigation()
 
     def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
@@ -304,13 +320,78 @@ class MainScreen(Screen[None]):
 
     def on_data_table_header_selected(self, event: DataTable.HeaderSelected) -> None:
         """Clicking a header sorts by it; clicking again reverses (TUI-02)."""
-        state = self._nav.current
-        key = event.column_key.value
-        if state is None or key is None:
-            return
-        ascending_now = state.sort is not None and state.sort == (key, "asc")
-        self._nav.replace_current(replace(state, sort=(key, "desc" if ascending_now else "asc")))
+        if event.column_key.value is not None:
+            self._sort_by(event.column_key.value)
+
+    # ------------------------------------------------------------------ view preferences
+
+    def _columns(self, view: ViewDef) -> tuple[ColumnDef, ...]:
+        prefs = self.view_prefs.get(view.id)
+        return visible_columns(view, prefs.columns if prefs else None)
+
+    def _saved_sort(self, view: ViewDef) -> tuple[str, SortDirection] | None:
+        prefs = self.view_prefs.get(view.id)
+        if prefs is None or prefs.sort is None or view.column(prefs.sort[0]) is None:
+            return view.default_sort
+        return (prefs.sort[0], "desc" if prefs.sort[1] == "desc" else "asc")
+
+    def _effective_sort(self, view: ViewDef, state: ViewState) -> tuple[str, SortDirection] | None:
+        """The order of ``state``, unless its column has been hidden since."""
+        shown = {column.key for column in self._columns(view)}
+        return state.sort if state.sort and state.sort[0] in shown else view.default_sort
+
+    def _change_prefs(self, view: ViewDef, **changes: object) -> None:
+        prefs = self.view_prefs.get(view.id, ViewPrefs()).model_copy(update=changes)
+        self.view_prefs[view.id] = prefs
+        self.post_message(self.ViewPrefsChanged(view.id, prefs))
         self._render_view()
+
+    def _sort_by(self, key: str) -> None:
+        state = self._nav.current
+        if state is None:
+            return
+        view = self._views[state.view_id]
+        ascending_now = self._effective_sort(view, state) == (key, "asc")
+        sort: tuple[str, SortDirection] = (key, "desc" if ascending_now else "asc")
+        self._nav.replace_current(replace(state, sort=sort))
+        self._change_prefs(view, sort=sort)
+
+    def action_sort(self) -> None:
+        state = self._nav.current
+        if state is None:
+            return
+        view = self._views[state.view_id]
+        current = self._effective_sort(view, state)
+        items = [
+            PickerItem(
+                column.key,
+                t(column.label)
+                + (SORT_MARK[current[1]] if current and current[0] == column.key else ""),
+                search=search_text(column),
+            )
+            for column in self._columns(view)
+        ]
+
+        def chosen(key: str | None) -> None:
+            if key is not None:
+                self._sort_by(key)
+
+        self.app.push_screen(PickerScreen(t("dialog.sort"), items), chosen)
+
+    def action_columns(self) -> None:
+        state = self._nav.current
+        if state is None:
+            return
+        view = self._views[state.view_id]
+
+        def chosen(keys: tuple[str, ...] | None) -> None:
+            if keys is None:
+                return
+            default = tuple(column.key for column in visible_columns(view))
+            self._change_prefs(view, columns=None if keys == default else list(keys))
+
+        shown = {column.key for column in self._columns(view)}
+        self.app.push_screen(ColumnsScreen(view.columns, shown), chosen)
 
     def on_input_changed(self, event: Input.Changed) -> None:
         state = self._nav.current
@@ -450,5 +531,7 @@ class MainScreen(Screen[None]):
         focus = request.focus if request.focus in keys else None
         if focus is None and len(keys) == 1:
             focus = next(iter(keys))
-        self._nav.push(ViewState(view.id, related=related, sort=view.default_sort, cursor=focus))
+        self._nav.push(
+            ViewState(view.id, related=related, sort=self._saved_sort(view), cursor=focus)
+        )
         self._after_navigation()
