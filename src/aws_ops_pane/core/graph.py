@@ -77,15 +77,24 @@ class ResourceGraph:
         return tuple(self._by_type.get(type_id, {}).values())
 
     def refs(self, key: ResourceKey) -> Mapping[str, Sequence[Ref]]:
-        """Forward and reverse references of ``key``, grouped by relation name."""
-        merged: dict[str, list[Ref]] = {}
+        """Forward and reverse references of ``key``, grouped by relation name.
+
+        Two types may refer to each other (an instance and its volumes); the same target
+        under the same name is returned once.
+        """
+        merged: dict[str, dict[ResourceKey, Ref]] = {}
         for source in (self._forward.get(key, {}), self._reverse.get(key, {})):
             for name, refs in source.items():
-                merged.setdefault(name, []).extend(refs)
-        return merged
+                targets = merged.setdefault(name, {})
+                for ref in refs:
+                    targets.setdefault(ref.key, ref)
+        return {name: list(targets.values()) for name, targets in merged.items()}
 
     def status(self, type_id: str) -> LoadStatus:
         return self._status.get(type_id, LoadStatus())
+
+    def is_loaded(self, type_id: str) -> bool:
+        return self.status(type_id).state is LoadState.OK
 
     def display_name(self, key: ResourceKey) -> str:
         res = self.get(key)

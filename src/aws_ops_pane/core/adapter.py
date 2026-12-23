@@ -206,12 +206,23 @@ def ref_column(
     )
 
 
-def count_column(key: str, label: str, relation: str, *, default: bool = True) -> ColumnDef:
-    """A column counting the resources behind ``relation`` (forward or reverse)."""
+def count_column(
+    key: str, label: str, relation: str, *, counted: str, default: bool = True
+) -> ColumnDef:
+    """A column counting the resources of type ``counted`` behind ``relation``.
+
+    Empty, not zero, when that type could not be loaded: "0" would read as "unused".
+    """
+
+    def value(res: Resource, graph: ResourceGraph) -> object:
+        if not graph.is_loaded(counted):
+            return None
+        return len(graph.refs(res.key).get(relation, ()))
+
     return ColumnDef(
         key=key,
         label=label,
-        value=lambda res, graph: len(graph.refs(res.key).get(relation, ())),
+        value=value,
         kind="number",
         default=default,
         priority=40,

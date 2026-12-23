@@ -9,6 +9,7 @@ from aws_ops_pane.core.adapter import (
     FetchContext,
     RelationDef,
     ResourceAdapter,
+    count_column,
     id_column,
     name_column,
     ref_column,
@@ -115,6 +116,13 @@ class SecurityGroupAdapter(ResourceAdapter):
         _count_column("ingress_count", _INGRESS),
         _count_column("egress_count", _EGRESS),
         ColumnDef("description", "col.description", "Description", priority=40, min_width=12),
+        count_column(
+            "eni_count",
+            "col.eni_count",
+            "network_interfaces",
+            counted="ec2.network-interface",
+            default=False,
+        ),
         ColumnDef("owner", "col.owner", "OwnerId", default=False, max_width=12),
         tags_column(),
     )

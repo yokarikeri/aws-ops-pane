@@ -83,7 +83,7 @@ def test_vpc_subnet_route_table(ec2: Any) -> None:  # CAT-01
     assert "10.0.0.0/16 -> local (active)" in routes
 
 
-def test_route_targets_of_unsupported_types_stay_unresolved(ec2: Any) -> None:  # RES-05
+def test_route_targets_link_to_network_interfaces(ec2: Any) -> None:  # CAT-01
     vpc_id = ec2.create_vpc(CidrBlock="10.0.0.0/16")["Vpc"]["VpcId"]
     subnet = ec2.create_subnet(VpcId=vpc_id, CidrBlock="10.0.1.0/24")["Subnet"]["SubnetId"]
     eni = ec2.create_network_interface(SubnetId=subnet)["NetworkInterface"]["NetworkInterfaceId"]
@@ -95,7 +95,8 @@ def test_route_targets_of_unsupported_types_stay_unresolved(ec2: Any) -> None:  
     graph = load()
     (ref,) = graph.refs(ResourceKey("ec2.route-table", table))["route_enis"]
     assert ref.key == ResourceKey("ec2.network-interface", eni)
-    assert ref.resolved is False
+    assert ref.resolved is True
+    assert graph.refs(ref.key)["route_tables"][0].key.id == table
 
 
 def test_only_default_resources_when_nothing_was_created(ec2: Any) -> None:  # CAT-01
@@ -118,6 +119,7 @@ def test_denied_type_does_not_block_the_others(ec2: Any, deny: Any) -> None:  # 
     graph = load()
     assert graph.status("ec2.vpc").state is LoadState.OK
     assert graph.status("ec2.subnet").state is LoadState.OK
+    assert graph.status("ec2.instance").state is LoadState.OK
     denied = graph.status("ec2.route-table")
     assert denied.state is LoadState.DENIED
     assert denied.message == "Access denied: ec2:DescribeRouteTables"

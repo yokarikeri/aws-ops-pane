@@ -11,6 +11,10 @@ ADAPTER_MODULES = (
     "aws_ops_pane.resources.ec2.subnet",
     "aws_ops_pane.resources.ec2.route_table",
     "aws_ops_pane.resources.ec2.security_group",
+    "aws_ops_pane.resources.ec2.network_interface",
+    "aws_ops_pane.resources.ec2.elastic_ip",
+    "aws_ops_pane.resources.ec2.instance",
+    "aws_ops_pane.resources.ec2.volume",
 )
 
 for _module in ADAPTER_MODULES:

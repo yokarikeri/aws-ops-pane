@@ -99,9 +99,11 @@
 | 列 | **Name**、**Group ID**、**Group Name**、**VPC**、**インバウンド数**、**アウトバウンド数**、**Description**、利用している ENI の数、Owner、Tags |
 | 詳細 | インバウンドとアウトバウンドのルールの表 (プロトコル、ポート、送信元 / 送信先、説明)。送信元 1 つを 1 行とし、一覧の件数もこの行数。グループの参照は `名前 (ID)`。別アカウントのグループは `アカウント ID/グループ ID` |
 | リレーション | `vpc`。`referenced_groups` → `ec2.security-group` (ルールが参照するグループ。自分自身への参照は除く。ルールの表には出る) |
-| 備考 | サイドバーでは Network に置く。「利用している ENI の数」は、ENI を取得するようになってから (P2-02) 足す |
+| 備考 | サイドバーでは Network に置く。「利用している ENI の数」は、ENI を取得できていなければ `-` |
 
 ### 3.3 コンピュート
+
+サイドバーでは、ENI と Elastic IP を Network に、残りを Compute に置く。
 
 #### `ec2.instance` — EC2 インスタンス
 
@@ -120,13 +122,14 @@
 | 取得 | `ec2:DescribeNetworkInterfaces` |
 | ID / 名前 | `NetworkInterfaceId` / Name タグ、無ければ `Description` |
 | 列 | **Name**、**ENI ID**、**Status**、**種類** (`InterfaceType`)、**Private IP**、**Public IP**、**アタッチ先**、サブネット、セキュリティグループ、Description、リクエスタ管理かどうか、Tags |
+| 備考 | アタッチ先は、インスタンスならその名前、AWS のサービスが使う ENI なら所有者 (`amazon-elb` など) |
 | リレーション | `vpc`、`subnet`、`security_groups` (`Groups[].GroupId`)、`instance` (`Attachment.InstanceId`) |
 
 #### `ec2.elastic-ip` — Elastic IP
 
 | 項目 | 内容 |
 | --- | --- |
-| 取得 | `ec2:DescribeAddresses` |
+| 取得 | `ec2:DescribeAddresses` (ページングの無い API) |
 | ID / 名前 | `AllocationId` / Name タグ、無ければ `PublicIp` |
 | 列 | **Name**、**Public IP**、**Allocation ID**、**インスタンス**、**ENI**、**Private IP**、Association ID、ネットワークボーダーグループ、Tags |
 | リレーション | `instance` (`InstanceId`)、`network_interface` (`NetworkInterfaceId`) |

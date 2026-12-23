@@ -66,7 +66,7 @@ class RouteTableAdapter(ResourceAdapter):
         id_column("col.route_table_id"),
         ref_column("vpc", "col.vpc", "vpc"),
         ColumnDef("main", "col.main", _is_main, kind="bool", min_width=3, max_width=5),
-        count_column("subnet_count", "col.subnet_count", "subnets"),
+        count_column("subnet_count", "col.subnet_count", "subnets", counted="ec2.subnet"),
         ColumnDef(
             "route_count",
             "col.route_count",
