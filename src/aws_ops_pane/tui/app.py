@@ -12,6 +12,7 @@ from textual.worker import get_current_worker
 
 from aws_ops_pane.aws.context import LoginCommand, ProfileInfo
 from aws_ops_pane.config.startup import Startup
+from aws_ops_pane.config.state import AppState
 from aws_ops_pane.core.errors import AppError, AuthExpiredError, LoadCancelledError
 from aws_ops_pane.core.graph import LoadStatus, ResourceGraph
 from aws_ops_pane.core.i18n import t
@@ -57,6 +58,7 @@ class OpsPaneApp(App[None]):
             self.theme = theme
         else:
             log.warning("unknown theme in the config file: %s", theme)
+        self._main.sidebar_collapsed = self.services.load_state().ui.sidebar_collapsed
         self.push_screen(self._main)
         self.call_after_refresh(self._start)
 
@@ -127,14 +129,28 @@ class OpsPaneApp(App[None]):
             return
         self._connection = connection
         self._main.set_context(connection.context)
+
+        def remember(state: AppState) -> None:
+            state.last_context.profile = connection.context.profile
+            state.last_context.region = connection.context.region
+
+        self._update_state(remember)
+        self._load(connection, generation)
+
+    def _update_state(self, change: Callable[[AppState], None]) -> None:
+        """Read, change and write the state file. Failing to save is not fatal (CFG-04)."""
         state = self.services.load_state()
-        state.last_context.profile = connection.context.profile
-        state.last_context.region = connection.context.region
+        change(state)
         try:
             self.services.save_state(state)
         except OSError as exc:
             log.warning("cannot save state: %s", exc)
-        self._load(connection, generation)
+
+    def on_main_screen_sidebar_toggled(self, event: MainScreen.SidebarToggled) -> None:
+        def remember(state: AppState) -> None:
+            state.ui.sidebar_collapsed = event.collapsed
+
+        self._update_state(remember)
 
     # ------------------------------------------------------------------ loading
 

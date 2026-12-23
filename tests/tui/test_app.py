@@ -9,6 +9,7 @@ from textual.pilot import Pilot
 from textual.widgets import Input, OptionList, Static, TabbedContent
 
 from aws_ops_pane import resources  # noqa: F401  (registers the adapters)
+from aws_ops_pane.aws.context import AwsContext
 from aws_ops_pane.config.settings import Settings
 from aws_ops_pane.config.startup import Startup
 from aws_ops_pane.core.errors import AwsApiError
@@ -20,6 +21,7 @@ from aws_ops_pane.tui.screens.detail import DetailScreen
 from aws_ops_pane.tui.screens.dialogs import ConfirmScreen, HelpScreen, PickerScreen
 from aws_ops_pane.tui.screens.main import BREADCRUMB_SEPARATOR
 from aws_ops_pane.tui.services import AwsServices
+from aws_ops_pane.tui.widgets.bars import context_text
 from aws_ops_pane.tui.widgets.resource_table import ResourceTable
 from aws_ops_pane.tui.widgets.sidebar import Sidebar
 from aws_ops_pane.tui.widths import ELLIPSIS
@@ -560,3 +562,99 @@ async def test_context_bar_keeps_the_essentials_when_narrow() -> None:  # CTX-05
         await pilot.resize_terminal(110, 24)
         await settle(app, pilot)
         assert static_text(app, "#context-bar") == wide
+
+
+def test_context_bar_shortens_a_long_profile_before_the_region() -> None:  # CTX-05, TUI-11
+    context = AwsContext(
+        "a-very-long-profile-name-for-production",
+        "eu-west-1",
+        "123456789012",
+        caller_arn="",
+        account_name="shared",
+    )
+    full = context_text(context, width=200)
+    assert context.profile in full and "(shared)" in full
+    short = context_text(context, width=45)
+    assert cell_len(short) <= 45
+    assert short.startswith("a-very") and ELLIPSIS in short
+    assert short.endswith("123456789012 │ eu-west-1") and "shared" not in short
+
+
+async def test_sidebar_folds_on_a_narrow_terminal() -> None:  # TUI-11
+    services = FakeServices()
+    app = make_app(services)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settle(app, pilot)
+        sidebar = app.main.query_one(Sidebar)
+        table = table_of(app)
+        assert not sidebar.display and table.size.width == 80
+
+        for close in ("b", "escape", "tab"):
+            await pilot.press("b")
+            await settle(app, pilot)
+            assert sidebar.display and sidebar.has_focus
+            assert table.size.width == 80  # drawn over the table, not beside it
+            await pilot.press(close)
+            await settle(app, pilot)
+            assert not sidebar.display and table.has_focus
+
+        await pilot.press("b", "down", "enter")
+        await settle(app, pilot)
+        assert static_text(app, "#breadcrumb") == "Subnets"
+        assert not sidebar.display and table.has_focus
+        assert not services.state.ui.sidebar_collapsed  # temporary: not remembered
+
+        await pilot.resize_terminal(120, 24)
+        await settle(app, pilot)
+        assert sidebar.display and table.size.width < 120
+
+
+async def test_sidebar_choice_is_remembered_on_a_wide_terminal() -> None:  # TUI-11, CFG-04
+    services = FakeServices()
+    app = make_app(services)
+    async with app.run_test(size=(120, 24)) as pilot:
+        await settle(app, pilot)
+        sidebar = app.main.query_one(Sidebar)
+        sidebar.focus()
+        await pilot.press("b")
+        await settle(app, pilot)
+        assert not sidebar.display and table_of(app).has_focus
+        assert table_of(app).size.width == 120
+        assert services.state.ui.sidebar_collapsed
+
+    again = make_app(services)
+    async with again.run_test(size=(120, 24)) as pilot:
+        await settle(again, pilot)
+        assert not again.main.query_one(Sidebar).display
+        await pilot.press("b")
+        await settle(again, pilot)
+        assert again.main.query_one(Sidebar).display
+        assert not services.state.ui.sidebar_collapsed
+
+
+async def test_hidden_columns_are_counted_and_still_searched() -> None:  # TUI-11, TUI-04
+    app = make_app(FakeServices())
+    async with app.run_test(size=(36, 24)) as pilot:
+        await settle(app, pilot)
+        app.main.select_view("t.subnet")
+        await settle(app, pilot)
+        shown = [column.key.value for column in table_of(app).ordered_columns]
+        assert shown[0] == "name" and "cidr" not in shown
+        assert static_text(app, "#count") == f"3 / 3  hidden columns: {4 - len(shown)}"
+        await pilot.press("slash", *"10.1.1", "enter")
+        await settle(app, pilot)
+        assert row_ids(app) == ["subnet-c"]
+
+
+async def test_key_hints_drop_the_least_important_first() -> None:  # TUI-11
+    app = make_app(FakeServices())
+    async with app.run_test(size=(110, 24)) as pilot:
+        await settle(app, pilot)
+        assert "q Quit" in static_text(app, "#key-hints")
+        for width in (80, 60, 40):
+            await pilot.resize_terminal(width, 24)
+            await settle(app, pilot)
+            hints = static_text(app, "#key-hints")
+            assert cell_len(hints) <= width - 2
+            assert "? Help" in hints and "/ Filter" in hints
+            assert "q Quit" not in hints

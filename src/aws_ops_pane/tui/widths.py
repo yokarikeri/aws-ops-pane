@@ -3,7 +3,7 @@
 Widths are terminal cells, so full-width characters count as two.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from rich.cells import cell_len
@@ -75,3 +75,27 @@ def allocate(specs: Sequence[WidthSpec], available: int) -> list[int]:
             widths[index] -= give
             excess -= give
     return widths
+
+
+def fit(
+    specs: Sequence[WidthSpec],
+    available: int,
+    *,
+    padding: int = 0,
+    keep: Collection[int] = (),
+) -> list[int | None]:
+    """Like ``allocate``, but hide columns (None) that do not fit even at their minimum.
+
+    The lowest-priority column goes first. ``padding`` is the extra space every shown
+    column takes; the columns whose index is in ``keep`` are never hidden.
+    """
+    shown = list(range(len(specs)))
+    while True:
+        room = max(available - padding * len(shown), 0)
+        widths = allocate([specs[index] for index in shown], room)
+        hideable = [index for index in shown if index not in keep]
+        if sum(widths) <= room or not hideable:
+            break
+        shown.remove(min(hideable, key=lambda index: (specs[index].priority, -index)))
+    by_index = dict(zip(shown, widths, strict=True))
+    return [by_index.get(index) for index in range(len(specs))]

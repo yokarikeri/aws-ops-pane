@@ -11,8 +11,23 @@ from textual.widgets import Static
 from aws_ops_pane.aws.context import AwsContext
 from aws_ops_pane.core.i18n import t
 from aws_ops_pane.core.timefmt import fmt_dt, tz_label
+from aws_ops_pane.tui.widths import truncate
 
 SEPARATOR = " │ "
+_HINT_SEPARATOR = "  "
+_MIN_PROFILE = 8
+_HINT_RANK = (
+    "help",
+    "filter",
+    "detail",
+    "related",
+    "toggle_sidebar",
+    "pick_context",
+    "refresh",
+    "back",
+    "quit",
+)
+"""Main screen actions, most important first. Others are dropped from the right."""
 
 
 def context_text(
@@ -54,6 +69,12 @@ def context_text(
                 break
             if optional:
                 parts.remove(optional)
+        if context is not None and cell_len(SEPARATOR.join(parts)) > width:
+            parts[1] = context.account_id  # without the label; the title is gone by now
+            excess = cell_len(SEPARATOR.join(parts)) - width
+            if excess > 0:
+                room = max(cell_len(context.profile) - excess, _MIN_PROFILE)
+                parts[0] = truncate(context.profile, room, "middle")
     return SEPARATOR.join(parts)
 
 
@@ -99,14 +120,33 @@ def key_label(binding: Binding) -> str:
     return binding.key_display or binding.key
 
 
-def hints_text(bindings: Iterable[BindingType]) -> str:
+def hints_text(bindings: Iterable[BindingType], width: int | None = None) -> str:
+    """The key hints, without the least important ones if ``width`` cells are not enough."""
     shown = [b for b in described(bindings) if b.show]
-    return "  ".join(f"{key_label(b)} {t(b.description)}" for b in shown)
+
+    def text() -> str:
+        return _HINT_SEPARATOR.join(f"{key_label(b)} {t(b.description)}" for b in shown)
+
+    def rank(index: int) -> tuple[int, int]:
+        action = shown[index].action
+        return (_HINT_RANK.index(action) if action in _HINT_RANK else len(_HINT_RANK), index)
+
+    while width is not None and len(shown) > 1 and cell_len(text()) > width:
+        del shown[max(range(len(shown)), key=rank)]
+    return text()
 
 
 class KeyHints(Static):
     def __init__(self, *, id: str | None = None) -> None:
         super().__init__("", id=id, markup=False)
+        self._shown_bindings: list[BindingType] = []
 
     def show(self, bindings: Iterable[BindingType]) -> None:
-        self.update(hints_text(bindings))
+        self._shown_bindings = list(bindings)
+        self._refit()
+
+    def on_resize(self, _event: events.Resize) -> None:
+        self._refit()
+
+    def _refit(self) -> None:
+        self.update(hints_text(self._shown_bindings, self.content_size.width or None))

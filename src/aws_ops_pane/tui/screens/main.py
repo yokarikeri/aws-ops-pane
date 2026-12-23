@@ -9,6 +9,7 @@ from textual import events
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical
+from textual.message import Message
 from textual.screen import Screen
 from textual.widgets import DataTable, Input, OptionList, Static
 
@@ -28,6 +29,8 @@ from aws_ops_pane.tui.widgets.sidebar import Sidebar
 
 BREADCRUMB_SEPARATOR = " \u203a "
 _SIDEBAR_WIDTH = 26
+_NARROW = 100
+"""Below this terminal width the sidebar is folded (TUI-11)."""
 _JUMP_SEPARATOR = "|"
 
 
@@ -37,8 +40,16 @@ class MainScreen(Screen[None]):
         Binding("enter", "detail", "action.detail", key_display="Enter"),
         Binding("r", "related", "action.related"),
         Binding("escape", "back", "action.back", key_display="Esc"),
+        Binding("b", "toggle_sidebar", "action.sidebar"),
         Binding("tab", "app.focus_next", "action.focus_next", key_display="Tab", show=False),
     ]
+
+    class SidebarToggled(Message):
+        """The user folded or unfolded the sidebar on a wide terminal."""
+
+        def __init__(self, collapsed: bool) -> None:
+            super().__init__()
+            self.collapsed = collapsed
 
     def __init__(
         self,
@@ -55,6 +66,9 @@ class MainScreen(Screen[None]):
         self._aws_context: AwsContext | None = None
         self._status: dict[str, LoadStatus] = {}
         self._loading = False
+        self.sidebar_collapsed = False
+        """The user's choice for wide terminals. Set before mounting to restore it."""
+        self._sidebar_overlay = False
 
     # ------------------------------------------------------------------ layout
 
@@ -75,10 +89,51 @@ class MainScreen(Screen[None]):
         self.query_one(Sidebar).set_views(list(self._views.values()))
         self.query_one(KeyHints).show([*self.BINDINGS, *self._extra_bindings])
         self.query_one(ResourceTable).focus()
+        self._layout_sidebar()
         self._render_view()
 
     def on_resize(self, _event: events.Resize) -> None:
+        self._layout_sidebar()
         self.call_after_refresh(self._render_view)
+
+    # ------------------------------------------------------------------ sidebar
+
+    @property
+    def _narrow(self) -> bool:
+        return self.app.size.width < _NARROW
+
+    def _layout_sidebar(self) -> None:
+        """Show, fold or overlay the sidebar depending on the terminal width (TUI-11)."""
+        narrow = self._narrow
+        if not narrow:
+            self._sidebar_overlay = False
+        visible = self._sidebar_overlay if narrow else not self.sidebar_collapsed
+        sidebar = self.query_one(Sidebar)
+        if not visible and sidebar.has_focus:
+            self.query_one(ResourceTable).focus()
+        sidebar.set_class(not visible, "collapsed")
+        sidebar.set_class(narrow, "overlay")
+
+    def _close_overlay(self) -> None:
+        if self._sidebar_overlay:
+            self._sidebar_overlay = False
+            self._layout_sidebar()
+
+    def on_descendant_focus(self, event: events.DescendantFocus) -> None:
+        if not isinstance(event.widget, Sidebar):
+            self._close_overlay()
+
+    def action_toggle_sidebar(self) -> None:
+        if self._narrow:
+            self._sidebar_overlay = not self._sidebar_overlay
+            self._layout_sidebar()
+            if self._sidebar_overlay:
+                self.query_one(Sidebar).focus()
+            return
+        self.sidebar_collapsed = not self.sidebar_collapsed
+        self._layout_sidebar()
+        self.call_after_refresh(self._render_view)
+        self.post_message(self.SidebarToggled(self.sidebar_collapsed))
 
     # ------------------------------------------------------------------ state from the app
 
@@ -144,7 +199,10 @@ class MainScreen(Screen[None]):
 
     def _available_width(self) -> int:
         width = self.query_one(ResourceTable).size.width
-        return width if width > 0 else max(self.app.size.width - _SIDEBAR_WIDTH, 20)
+        if width > 0:
+            return width
+        sidebar = 0 if self._narrow or self.sidebar_collapsed else _SIDEBAR_WIDTH
+        return max(self.app.size.width - sidebar, 20)
 
     def _breadcrumb(self) -> str:
         parts: list[str] = []
@@ -171,7 +229,7 @@ class MainScreen(Screen[None]):
 
         view = self._views[state.view_id]
         status = self._status.get(view.row_type, LoadStatus())
-        shown = total = 0
+        shown = total = hidden = 0
         if self._graph is None:
             table.clear(columns=True)
         else:
@@ -180,8 +238,11 @@ class MainScreen(Screen[None]):
             all_rows = build_rows(view, self._graph, columns, only)
             rows = sort_rows(filter_rows(all_rows, state.filter_text), columns, state.sort)
             table.show(columns, rows, state.sort, self._available_width(), state.cursor)
-            shown, total = len(rows), len(all_rows)
-        self.query_one("#count", Static).update(f"{shown} / {total}")
+            shown, total, hidden = len(rows), len(all_rows), table.hidden_columns
+        count = f"{shown} / {total}"
+        if hidden:
+            count += f"  {t('table.hidden_columns', count=hidden)}"
+        self.query_one("#count", Static).update(count)
 
         if status.state in (LoadState.DENIED, LoadState.ERROR):
             self._show_message(status.message)
@@ -269,7 +330,10 @@ class MainScreen(Screen[None]):
         filter_input.focus()
 
     def action_back(self) -> None:
-        """Esc: leave the filter first, then go back one step (TUI-07)."""
+        """Esc: close the overlay, leave the filter, then go back one step (TUI-07)."""
+        if self._sidebar_overlay:
+            self._close_overlay()
+            return
         state = self._nav.current
         filter_input = self.query_one(Input)
         if state is not None and (filter_input.has_focus or state.filter_text):

@@ -13,7 +13,7 @@ from aws_ops_pane.core.i18n import t
 from aws_ops_pane.core.model import ResourceKey
 from aws_ops_pane.core.view import SortDirection
 from aws_ops_pane.tui.rows import Row
-from aws_ops_pane.tui.widths import WidthSpec, allocate, truncate
+from aws_ops_pane.tui.widths import WidthSpec, fit, truncate
 
 _SORT_MARK: dict[SortDirection, str] = {"asc": " ▲", "desc": " ▼"}
 _SCROLLBAR = 2
@@ -38,6 +38,8 @@ class ResourceTable(DataTable[Text]):
     def __init__(self, *, id: str | None = None) -> None:
         super().__init__(id=id, cursor_type="row", zebra_stripes=True, cell_padding=1)
         self._keys: list[ResourceKey] = []
+        self.hidden_columns = 0
+        """How many columns the last ``show`` left out for lack of space."""
 
     def show(
         self,
@@ -63,13 +65,20 @@ class ResourceTable(DataTable[Text]):
             )
             for index, column in enumerate(columns)
         ]
-        padding = 2 * self.cell_padding * len(columns)
-        widths = allocate(specs, max(available_width - padding - _SCROLLBAR, 0))
+        sorted_by = sort[0] if sort else None
+        widths = fit(
+            specs,
+            available_width - _SCROLLBAR,
+            padding=2 * self.cell_padding,
+            keep={i for i, column in enumerate(columns) if i == 0 or column.key == sorted_by},
+        )
+        self.hidden_columns = widths.count(None)
 
         self.clear(columns=True)
         self.fixed_columns = 1 if columns else 0
         for column, header, width in zip(columns, headers, widths, strict=True):
-            self.add_column(truncate(header, width), width=width, key=column.key)
+            if width is not None:
+                self.add_column(truncate(header, width), width=width, key=column.key)
         self._keys = [row.key for row in rows]
         for row in rows:
             cells = [
@@ -79,6 +88,7 @@ class ResourceTable(DataTable[Text]):
                     no_wrap=True,
                 )
                 for cell, width, column in zip(row.cells, widths, columns, strict=True)
+                if width is not None
             ]
             self.add_row(*cells, key=row.key.id)
         if cursor is not None and cursor in self._keys:

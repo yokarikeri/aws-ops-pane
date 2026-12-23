@@ -41,15 +41,15 @@ def _graph() -> ResourceGraph:
 
 async def test_short_headers_stay_readable_and_zones_keep_their_end() -> None:  # TUI-03
     app = TableApp()
-    async with app.run_test(size=(40, 10)) as pilot:
+    async with app.run_test(size=(48, 10)) as pilot:
         table = app.query_one(ResourceTable)
         rows = build_rows(VIEW, _graph(), COLUMNS)
-        table.show(COLUMNS, rows, None, available_width=34, cursor=None)
+        table.show(COLUMNS, rows, None, available_width=42, cursor=None)
         await pilot.pause()
         headers = [str(column.label) for column in table.ordered_columns]
         assert headers == ["Name", "AZ", "Free IPs"]  # not "Fre…"
         widths = [column.width for column in table.ordered_columns]
-        assert sum(widths) + 2 * len(widths) + 2 <= 34
+        assert sum(widths) + 2 * len(widths) + 2 <= 42
         name, zone, free = (str(cell) for cell in table.get_row_at(0))
         assert name.endswith(ELLIPSIS) and cell_len(name) == widths[0]
         assert zone == ELLIPSIS + "st-1a"  # the distinguishing end of the zone name survives

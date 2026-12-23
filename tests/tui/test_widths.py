@@ -1,7 +1,7 @@
 from rich.cells import cell_len
 
 from aws_ops_pane.core.adapter import Truncate
-from aws_ops_pane.tui.widths import ELLIPSIS, WidthSpec, allocate, truncate
+from aws_ops_pane.tui.widths import ELLIPSIS, WidthSpec, allocate, fit, truncate
 
 
 def test_text_that_fits_is_unchanged() -> None:  # TUI-03
@@ -65,3 +65,13 @@ def test_minimum_never_exceeds_the_natural_width() -> None:  # TUI-03
 
 def test_no_columns() -> None:
     assert allocate([], 80) == []
+
+
+def test_columns_that_do_not_fit_are_hidden_by_priority() -> None:  # TUI-11
+    specs = [WidthSpec(20, 8, 40, 100), WidthSpec(20, 10, 40, 40), WidthSpec(20, 10, 40, 60)]
+    assert fit(specs, 66, padding=2) == [20, 20, 20]
+    assert fit(specs, 34, padding=2) == [8, 10, 10]
+    assert fit(specs, 33, padding=2) == [19, None, 10]  # the freed space goes to the others
+    assert fit(specs, 5, padding=2, keep={0}) == [8, None, None]  # overflows, never empty
+    assert fit(specs, 33, padding=2, keep={0, 1}) == [19, 10, None]
+    assert fit([], 80) == []

@@ -10,6 +10,7 @@
 
 #body {
     height: 1fr;
+    layers: base overlay;
 }
 
 #sidebar {
@@ -19,6 +20,15 @@
     border-right: solid $panel-lighten-2;
     background: $surface;
     scrollbar-size-vertical: 1;
+}
+
+#sidebar.collapsed {
+    display: none;
+}
+
+/* Narrow terminal: drawn over the table, which keeps the full width. */
+#sidebar.overlay {
+    layer: overlay;
 }
 
 #content {

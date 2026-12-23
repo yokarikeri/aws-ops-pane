@@ -43,7 +43,7 @@ class ColumnDef:
     default: bool = True
     """Shown unless the user hides it."""
     priority: int = 50
-    """Columns with a lower priority shrink first when the terminal is narrow."""
+    """Columns with a lower priority shrink, then disappear, first on a narrow terminal."""
     min_width: int = 6
     max_width: int = 40
     truncate: Truncate = "end"
@@ -133,7 +133,7 @@ def name_column() -> ColumnDef:
         label="col.name",
         value=lambda res, _graph: res.name,
         priority=100,
-        min_width=8,
+        min_width=20,  # rather hide a column than make the rows indistinguishable
         max_width=32,
     )
 
@@ -185,8 +185,9 @@ def ref_column(
         kind="ref",
         default=default,
         priority=priority,
-        min_width=8,
+        min_width=14,
         max_width=max_width,
+        truncate="middle",  # names often share a prefix, ids differ at the end
     )
 
 

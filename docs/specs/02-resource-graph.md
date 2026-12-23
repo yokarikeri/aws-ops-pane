@@ -103,7 +103,7 @@ ColumnDef(
     value="State.Name",  # raw に対する JMESPath、または (Resource, ResourceGraph) -> 値 の関数
     kind="state",  # text | number | bool | datetime | state | ref
     default=True,  # 既定で表示するか
-    priority=80,  # 幅が足りないとき、小さいものから縮める
+    priority=80,  # 幅が足りないとき、小さいものから縮め、それでも足りなければ隠す
     min_width=6,
     max_width=14,
     truncate="end",  # end | middle | start
