@@ -19,13 +19,23 @@ SRC = Path(__file__).parents[1] / "src" / "aws_ops_pane"
 LOCALES = SRC / "locales"
 PREFIXES = (
     "app|context|nav|view|col|rel|action|filter|table|detail|related|picker|dialog|help"
-    "|copy|status|error|auth|value|weekday|mutation|spec|org"
+    "|copy|status|error|auth|value|weekday|doctor|mutation|spec|org"
 )
 KEY_PATTERN = re.compile(rf"^(?:{PREFIXES})\.[a-z0-9_.\-]+$")
 # Literals that look like keys but are not (Textual action names, file and document names).
 NOT_KEYS = frozenset({"app.focus_next", "org.definition", "org.yaml"})
 # Keys built at run time, so never found as literals.
-DYNAMIC_PREFIXES = ("app.", "rel.", "weekday.", "status.", "view.", "nav.", "col.", "org.")
+DYNAMIC_PREFIXES = (
+    "app.",
+    "doctor.level.",
+    "rel.",
+    "weekday.",
+    "status.",
+    "view.",
+    "nav.",
+    "col.",
+    "org.",
+)
 
 
 def catalog(lang: str) -> dict[str, str]:

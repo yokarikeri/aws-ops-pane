@@ -6,8 +6,9 @@ import os
 import sys
 from collections.abc import Sequence
 from logging.handlers import RotatingFileHandler
+from pathlib import Path
 
-from aws_ops_pane import __version__
+from aws_ops_pane import __version__, doctor
 from aws_ops_pane.config import paths
 from aws_ops_pane.config.settings import load_settings
 from aws_ops_pane.config.startup import CliArgs, resolve_startup
@@ -30,7 +31,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--audit-dir", metavar="DIR", help="directory of the audit repository")
     parser.add_argument("--lang", help="display language for this run")
     parser.add_argument("--tz", help="display time zone for this run (IANA name or 'local')")
-    org_cli.add_parser(parser.add_subparsers(dest="command", metavar="COMMAND"))
+    commands = parser.add_subparsers(dest="command", metavar="COMMAND")
+    commands.add_parser("doctor", help="check the environment and the config file")
+    org_cli.add_parser(commands)
     return parser
 
 
@@ -66,9 +69,20 @@ def setup_logging() -> None:
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
+def _doctor(args: CliArgs) -> int:
+    """Runs before the config file is needed: it may be what is broken."""
+    language = args.lang or load_state(paths.state_file()).ui.language
+    if language in i18n.available_languages():
+        i18n.set_language(language)
+    audit_dir = Path(args.audit_dir).expanduser() if args.audit_dir else None
+    return doctor.run(paths.config_file(args.config), audit_dir, os.environ)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     namespace = build_parser().parse_args(argv)
     args = _cli_args(namespace)
+    if namespace.command == "doctor":
+        return _doctor(args)
     try:
         settings = load_settings(paths.config_file(args.config))
         startup = resolve_startup(args, os.environ, load_state(paths.state_file()), settings)
