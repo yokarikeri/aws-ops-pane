@@ -50,6 +50,11 @@ def lookup(key: str, lang: str) -> str | None:
     return _catalog(lang).get(key)
 
 
+def english(key: str) -> str:
+    """The English text, for finding things by it whatever the display language."""
+    return lookup(key, FALLBACK_LANGUAGE) or key
+
+
 def t(key: str, /, **params: object) -> str:
     """Translate ``key``. Falls back to English, then to the key itself; never raises."""
     text = lookup(key, _State.language)

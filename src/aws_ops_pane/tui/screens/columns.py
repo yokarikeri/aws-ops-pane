@@ -11,14 +11,14 @@ from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
 from aws_ops_pane.core.adapter import ColumnDef
-from aws_ops_pane.core.i18n import FALLBACK_LANGUAGE, lookup, t
+from aws_ops_pane.core.i18n import english, t
 
 _MARKS = {True: "[x]", False: "[ ]"}
 
 
 def search_text(column: ColumnDef) -> str:
     """What a column is found by: its shown and English names and its key."""
-    return f"{t(column.label)}\n{lookup(column.label, FALLBACK_LANGUAGE) or ''}\n{column.key}"
+    return f"{t(column.label)}\n{english(column.label)}\n{column.key}"
 
 
 class _FilterInput(Input):

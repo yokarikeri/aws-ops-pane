@@ -23,6 +23,7 @@ _HINT_RANK = (
     "related",
     "toggle_sidebar",
     "pick_context",
+    "palette",
     "refresh",
     "copy",
     "sort",

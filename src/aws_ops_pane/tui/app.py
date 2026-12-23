@@ -3,7 +3,9 @@
 import logging
 import shlex
 from collections.abc import Callable
+from functools import partial
 from typing import Any, ClassVar
+from zoneinfo import available_timezones
 
 from textual import work
 from textual.app import App, SuspendNotSupported
@@ -13,9 +15,10 @@ from textual.worker import get_current_worker
 from aws_ops_pane.aws.context import AwsContext, LoginCommand, ProfileInfo
 from aws_ops_pane.config.startup import Startup
 from aws_ops_pane.config.state import AppState
+from aws_ops_pane.core import i18n, timefmt
 from aws_ops_pane.core.errors import AppError, AuthExpiredError, LoadCancelledError
 from aws_ops_pane.core.graph import LoadStatus, ResourceGraph
-from aws_ops_pane.core.i18n import t
+from aws_ops_pane.core.i18n import english, t
 from aws_ops_pane.core.model import Resource
 from aws_ops_pane.tui.screens.dialogs import ConfirmScreen, HelpScreen, PickerItem, PickerScreen
 from aws_ops_pane.tui.screens.main import MainScreen
@@ -26,7 +29,9 @@ from aws_ops_pane.views import all_views
 
 log = logging.getLogger(__name__)
 
-_MAIN_ONLY_ACTIONS = frozenset({"refresh", "pick_context", "help", "quit"})
+_MAIN_ONLY_ACTIONS = frozenset({"refresh", "pick_context", "help", "quit", "palette"})
+
+_NOT_IN_PALETTE = frozenset({"palette", "back"})
 
 
 class OpsPaneApp(App[None]):
@@ -37,6 +42,7 @@ class OpsPaneApp(App[None]):
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("ctrl+r", "refresh", "action.refresh", key_display="^R"),
         Binding("p", "pick_context", "action.context"),
+        Binding("ctrl+p", "palette", "action.palette", key_display="^P"),
         Binding("question_mark", "help", "action.help", key_display="?"),
         Binding("q", "quit", "action.quit"),
     ]
@@ -332,6 +338,73 @@ class OpsPaneApp(App[None]):
         items = [PickerItem(region, region) for region in regions]
         title = t("picker.region", profile=profile.name)
         self.push_screen(PickerScreen(title, items), chosen)
+
+    # ------------------------------------------------------------------ command palette
+
+    def action_palette(self) -> None:
+        """Everything reachable without knowing its key (TUI-12)."""
+        commands: dict[str, Callable[[], object]] = {}
+        items: list[PickerItem] = []
+
+        def add(item_id: str, label: str, search: str, run: Callable[[], object]) -> None:
+            commands[item_id] = run
+            items.append(PickerItem(item_id, label, search=search))
+
+        for view in self._main.views:
+            label = t("action.go_to", view=t(view.title))
+            search = f"{english(view.title)} {view.id}"
+            add(f"view:{view.id}", label, search, partial(self._main.select_view, view.id))
+        for owner, bindings in ((self._main, MainScreen.BINDINGS), (self, self.BINDINGS)):
+            for binding in described(bindings):
+                if binding.show and binding.action not in _NOT_IN_PALETTE:
+                    label = f"{t(binding.description)}  ({key_label(binding)})"
+                    run = partial(owner.run_action, binding.action)
+                    add(f"action:{binding.action}", label, english(binding.description), run)
+        for key, action in (
+            ("action.language", self._pick_language),
+            ("action.timezone", self._pick_timezone),
+        ):
+            add(key, t(key), english(key), action)
+
+        def chosen(item_id: str | None) -> None:
+            if item_id is not None:
+                self.call_later(commands[item_id])
+
+        self.push_screen(PickerScreen(t("action.palette"), items), chosen)
+
+    def _pick_language(self) -> None:
+        def chosen(lang: str | None) -> None:
+            if lang is None:
+                return
+            i18n.set_language(lang)
+            self._main.relabel()
+
+            def remember(state: AppState) -> None:
+                state.ui.language = lang
+
+            self._update_state(remember)
+
+        items = [
+            PickerItem(lang, i18n.lookup("app.language", lang) or lang, search=lang)
+            for lang in i18n.available_languages()
+        ]
+        self.push_screen(PickerScreen(t("picker.language"), items), chosen)
+
+    def _pick_timezone(self) -> None:
+        def chosen(name: str | None) -> None:
+            if name is None:
+                return
+            timefmt.set_timezone(name)
+            self._main.relabel()
+
+            def remember(state: AppState) -> None:
+                state.ui.timezone = name
+
+            self._update_state(remember)
+
+        zones = sorted(available_timezones() - {"UTC", "localtime"})
+        items = [PickerItem(name, name) for name in (timefmt.LOCAL, "UTC", *zones)]
+        self.push_screen(PickerScreen(t("picker.timezone"), items), chosen)
 
     # ------------------------------------------------------------------ help
 

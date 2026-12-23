@@ -175,6 +175,19 @@ class MainScreen(Screen[None]):
         self._aws_context = context
         self._update_context_bar()
 
+    @property
+    def views(self) -> tuple[ViewDef, ...]:
+        return tuple(self._views.values())
+
+    def relabel(self) -> None:
+        """Redraw every text after the language or the time zone changed (I18N-06, I18N-09)."""
+        self.query_one(Input).placeholder = t("filter.placeholder")
+        self.query_one(Sidebar).set_views(self.views)
+        self.query_one(KeyHints).show([*self.BINDINGS, *self._extra_bindings])
+        self._sync_sidebar()
+        self._update_context_bar()
+        self._render_view()
+
     def clear_graph(self) -> None:
         """Forget everything about the previous context (CTX-08)."""
         self._graph = None
@@ -208,7 +221,7 @@ class MainScreen(Screen[None]):
             self.update_status(view.row_type, graph.status(view.row_type))
         if self._nav.current is None and self._views:
             first = next(iter(self._views.values()))
-            self._nav.reset(ViewState(first.id, sort=first.default_sort))
+            self._nav.reset(ViewState(first.id, sort=self._saved_sort(first)))
         self._update_context_bar()
         self._sync_sidebar()
         self._render_view()
