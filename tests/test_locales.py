@@ -25,7 +25,7 @@ KEY_PATTERN = re.compile(rf"^(?:{PREFIXES})\.[a-z0-9_.\-]+$")
 # Literals that look like keys but are not (Textual action names, file and document names).
 NOT_KEYS = frozenset({"app.focus_next", "org.definition", "org.yaml"})
 # Keys built at run time, so never found as literals.
-DYNAMIC_PREFIXES = ("rel.", "weekday.", "status.", "view.", "nav.", "col.", "org.")
+DYNAMIC_PREFIXES = ("app.", "rel.", "weekday.", "status.", "view.", "nav.", "col.", "org.")
 
 
 def catalog(lang: str) -> dict[str, str]:

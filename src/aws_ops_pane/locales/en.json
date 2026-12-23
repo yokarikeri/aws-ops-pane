@@ -1,5 +1,6 @@
 {
   "app.title": "aws-ops-pane",
+  "app.language": "English",
   "context.none": "No context",
   "context.read_only": "READ-ONLY",
   "context.protected": "PROTECTED",
