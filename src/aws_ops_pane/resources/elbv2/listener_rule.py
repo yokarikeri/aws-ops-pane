@@ -9,6 +9,7 @@ from aws_ops_pane.core.adapter import (
     RelationDef,
     ResourceAdapter,
     ref_column,
+    tags_column,
 )
 from aws_ops_pane.core.graph import ResourceGraph
 from aws_ops_pane.core.model import Resource, ResourceKey
@@ -23,7 +24,9 @@ from aws_ops_pane.resources.elbv2.common import (
     for_each,
     forwarded_to,
     paginate,
+    tagged,
 )
+from aws_ops_pane.resources.elbv2.tagging import ElbTagsMutator
 
 _CONDITION_CONFIGS = (
     "HostHeader",
@@ -86,6 +89,7 @@ class ListenerRuleAdapter(ResourceAdapter):
     service = "elbv2"
     title = "view.elbv2.listener-rule"
     category = "nav.load_balancing"
+    mutator = ElbTagsMutator()
     depends_on = (LOAD_BALANCER, LISTENER)
     columns = (
         ColumnDef(
@@ -111,6 +115,7 @@ class ListenerRuleAdapter(ResourceAdapter):
         ),
         ColumnDef("is_default", "col.is_default", "IsDefault", kind="bool", default=False),
         ColumnDef("arn", "col.arn", "RuleArn", default=False, max_width=80),
+        tags_column(),
     )
     relations = (
         RelationDef("listener", LISTENER, "ListenerArn", reverse="listener_rules"),
@@ -137,20 +142,26 @@ class ListenerRuleAdapter(ResourceAdapter):
         listeners = [
             res for res in ctx.loaded(LISTENER) if res.raw["LoadBalancerArn"] in application
         ]
-        return for_each(
+        found = for_each(
             listeners, lambda listener: self._describe(ctx, ListenerArn=listener.key.id)
         )
+        return self._resources(ctx, found)
 
     def fetch_ids(self, ctx: FetchContext, ids: Collection[str]) -> Iterable[Resource]:
-        return for_each(sorted(ids), lambda arn: self._describe(ctx, RuleArns=[arn]))
+        found = for_each(sorted(ids), lambda arn: self._describe(ctx, RuleArns=[arn]))
+        return self._resources(ctx, found)
 
-    def _describe(self, ctx: FetchContext, **params: Any) -> list[Resource]:
+    def _describe(self, ctx: FetchContext, **params: Any) -> list[Any]:
+        return list(paginate(ctx, "describe_rules", "Rules", **params))
+
+    def _resources(self, ctx: FetchContext, found: list[Any]) -> list[Resource]:
         return [
             elb_resource(
                 self.type_id,
                 raw["RuleArn"],
                 str(raw["Priority"]),
                 {**raw, "ListenerArn": _listener_arn(raw["RuleArn"])},
+                tags,
             )
-            for raw in paginate(ctx, "describe_rules", "Rules", **params)
+            for raw, tags in tagged(ctx, "RuleArn", found)
         ]

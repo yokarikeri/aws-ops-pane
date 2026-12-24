@@ -397,5 +397,6 @@
   "change.result.failed": "失敗",
   "change.result.unknown": "不明",
   "change.result.not-run": "未実行",
-  "change.result.running": "実行中"
+  "change.result.running": "実行中",
+  "mutation.tags.case": "{key}: IAM はタグのキーの大文字と小文字を区別しないため、同じキーが 2 つあることになります"
 }

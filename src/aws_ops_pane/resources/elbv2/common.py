@@ -67,6 +67,14 @@ def fetch_tags(ctx: FetchContext, arns: Sequence[str]) -> dict[str, dict[str, st
     }
 
 
+def tagged(
+    ctx: FetchContext, id_field: str, found: Sequence[dict[str, Any]]
+) -> list[tuple[dict[str, Any], dict[str, str]]]:
+    """Each raw resource with its tags."""
+    tags = fetch_tags(ctx, [str(raw[id_field]) for raw in found])
+    return [(raw, tags.get(str(raw[id_field]), {})) for raw in found]
+
+
 def elb_resource(
     type_id: str, arn: str, name: str, raw: dict[str, Any], tags: dict[str, str] | None = None
 ) -> Resource:

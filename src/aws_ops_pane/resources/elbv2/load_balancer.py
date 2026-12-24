@@ -21,6 +21,7 @@ from aws_ops_pane.resources.elbv2.common import (
     for_each,
     paginate,
 )
+from aws_ops_pane.resources.elbv2.tagging import ElbTagsMutator
 
 
 def _describe(ctx: FetchContext, **params: Any) -> Iterable[Any]:
@@ -33,6 +34,7 @@ class LoadBalancerAdapter(ResourceAdapter):
     service = "elbv2"
     title = "view.elbv2.load-balancer"
     category = "nav.load_balancing"
+    mutator = ElbTagsMutator()
     columns = (
         name_column(),
         ColumnDef("type", "col.type", "Type", priority=70, min_width=11, max_width=12),

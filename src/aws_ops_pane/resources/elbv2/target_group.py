@@ -24,6 +24,7 @@ from aws_ops_pane.resources.elbv2.common import (
     for_each,
     paginate,
 )
+from aws_ops_pane.resources.elbv2.tagging import ElbTagsMutator
 
 _ENI = "ec2.network-interface"
 _TARGET_TYPES = {"instance": "ec2.instance", "alb": LOAD_BALANCER}
@@ -88,6 +89,7 @@ class TargetGroupAdapter(ResourceAdapter):
     service = "elbv2"
     title = "view.elbv2.target-group"
     category = "nav.load_balancing"
+    mutator = ElbTagsMutator()
     columns = (
         name_column(),
         ColumnDef("protocol", "col.protocol", "Protocol", priority=60, max_width=8),

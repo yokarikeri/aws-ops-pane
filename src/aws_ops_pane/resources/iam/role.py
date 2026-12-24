@@ -17,6 +17,7 @@ from aws_ops_pane.core.graph import ResourceGraph
 from aws_ops_pane.core.model import Resource
 from aws_ops_pane.core.registry import register
 from aws_ops_pane.resources.iam.common import iam_resource, paginate
+from aws_ops_pane.resources.iam.tagging import RoleTagsMutator
 
 _TRUST_POLICY = ColumnDef(
     "trust_policy",
@@ -61,6 +62,7 @@ class RoleAdapter(ResourceAdapter):
     scope = Scope.GLOBAL
     lazy = True
     volatile_paths = ("RoleLastUsed",)
+    mutator = RoleTagsMutator()
     columns = (
         name_column(),
         ColumnDef("path", "col.path", "Path", priority=60),

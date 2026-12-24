@@ -397,5 +397,6 @@
   "change.result.failed": "failed",
   "change.result.unknown": "unknown",
   "change.result.not-run": "not run",
-  "change.result.running": "running"
+  "change.result.running": "running",
+  "mutation.tags.case": "{key}: IAM does not distinguish upper and lower case in tag keys, and this key is already there"
 }
