@@ -22,7 +22,16 @@ from aws_ops_pane.core.errors import AppError, AuthExpiredError, AwsApiError
 from aws_ops_pane.core.graph import ResourceGraph
 from aws_ops_pane.core.i18n import t
 from aws_ops_pane.core.model import Resource, ResourceKey
-from aws_ops_pane.core.mutator import Issue, Mutator, Operation, Plan, Spec
+from aws_ops_pane.core.mutator import (
+    CREATE,
+    DELETE,
+    UPDATE,
+    Issue,
+    Mutator,
+    Operation,
+    Plan,
+    Spec,
+)
 from aws_ops_pane.core.normalize import fingerprint
 from aws_ops_pane.core.registry import AdapterRegistry
 from aws_ops_pane.mutation.document import (
@@ -47,6 +56,8 @@ class Precheck(StrEnum):
     DRY_RUN_OK = "dry-run-ok"
     POLICY_OK = "policy-ok"
     PARAMS_OK = "params-ok"
+    SKIPPED = "skipped"
+    """It needs the id of a resource that does not exist yet."""
     POLICY_DENIED = "policy-denied"
     """The simulation says no. It can be wrong, so this only warns."""
     FAILED = "failed"
@@ -78,7 +89,9 @@ class Proposal:
     template: Template
     request: str
     """The document as the user wrote it."""
-    current: Resource
+    current: Resource | None
+    """None if the resource is to be created."""
+    name: str | None
     desired: Spec
     scope: tuple[ResourceKey, ...]
     operations: tuple[CheckedOperation, ...]
@@ -96,10 +109,10 @@ class Proposal:
     @property
     def confirmation(self) -> str:
         """What to type to confirm: the id, or something shorter than an ARN."""
-        key_id = self.current.key.id
-        if not key_id.startswith("arn:"):
+        key_id = self.template.target.id
+        if key_id and not key_id.startswith("arn:"):
             return key_id
-        return self.current.name or key_id.rpartition("/")[2]
+        return self.name or key_id.rpartition("/")[2]
 
 
 def adapter_and_mutator(
@@ -107,7 +120,7 @@ def adapter_and_mutator(
 ) -> tuple[ResourceAdapter, Mutator[Any]]:
     adapter = registry.get(type_id)
     if adapter is None or adapter.mutator is None or action not in adapter.mutator.actions:
-        raise AppError(t("mutation.unsupported", type=type_id))
+        raise AppError(t("mutation.unsupported", type=type_id, action=action))
     return adapter, adapter.mutator
 
 
@@ -136,6 +149,12 @@ class Gate:
         spec = _to_spec(mutator, current, graph)
         return render_template(key.type_id, action, target, spec, mutator.notes(current))
 
+    def start_create(self, type_id: str, near: Resource | None, graph: ResourceGraph) -> Template:
+        """The document for a new resource (MUT-02)."""
+        _, mutator = adapter_and_mutator(self._registry, type_id, CREATE)
+        target = Target("", self._context.account_id, self._context.region, "")
+        return render_template(type_id, CREATE, target, mutator.blank(near, graph))
+
     def current(self, template: Template) -> Resource:
         """The present state, if it is still the one the template was made from."""
         key = ResourceKey(template.kind, template.target.id)
@@ -152,34 +171,44 @@ class Gate:
     ) -> Proposal:
         """Raises ``StaleError`` or ``InvalidChangeError``. No operations means no change."""
         _, mutator = adapter_and_mutator(self._registry, template.kind, template.action)
-        current = self.current(template)
-        old = _to_spec(mutator, current, graph)
-        try:
-            desired = mutator.resolve(current, desired)
-        except ValueError as exc:
-            raise InvalidChangeError([Problem(str(exc), ("spec",))]) from exc
-        issues = mutator.validate(old, desired, graph)
+        action = template.action
+        current = None if action == CREATE else self.current(template)
+        old = template.spec if current is None else _to_spec(mutator, current, graph)
+        issues: Sequence[Issue]
+        if current is None or action == UPDATE:
+            try:
+                desired = mutator.resolve(current, desired, graph)
+            except ValueError as exc:
+                raise InvalidChangeError([Problem(str(exc), ("spec",))]) from exc
+            issues = mutator.validate(old, desired, graph)
+        else:
+            desired = old
+            issues = mutator.check(action, current, graph)
         errors = [issue for issue in issues if issue.severity == "error"]
         if errors:
             raise InvalidChangeError(locate(request, map(_problem, errors)))
-        plan = mutator.plan(template.action, current, old, desired)
+        if current is None:
+            plan = mutator.plan_create(desired)
+        else:
+            plan = mutator.plan(action, current, old, desired)
         return Proposal(
             template=template,
             request=request,
             current=current,
+            name=mutator.new_name(desired) if current is None else current.name,
             desired=desired,
-            scope=tuple(mutator.scope(current, plan)),
+            scope=() if current is None else tuple(mutator.scope(current, plan)),
             operations=self._check_all(plan, current),
             warnings=tuple(issue.message for issue in issues if issue.severity == "warning"),
-            diff=spec_diff(old, desired),
+            diff=spec_diff(None if current is None else old, None if action == DELETE else desired),
         )
 
     # ------------------------------------------------------------------ single operations
 
-    def _check_all(self, plan: Plan, current: Resource) -> tuple[CheckedOperation, ...]:
+    def _check_all(self, plan: Plan, current: Resource | None) -> tuple[CheckedOperation, ...]:
         checked = [self._check(operation) for operation in plan.operations]
         unsure = [item.operation for item in checked if item.precheck is Precheck.PARAMS_OK]
-        decisions = self._simulate(unsure, current.arn) if unsure else {}
+        decisions = self._simulate(unsure, current.arn if current else None) if unsure else {}
         return tuple(
             CheckedOperation(item.operation, decisions[action])
             if item.precheck is Precheck.PARAMS_OK
@@ -195,6 +224,8 @@ class Gate:
             validate_parameters(operation.params, shape)
         except ParamValidationError as exc:
             return CheckedOperation(operation, Precheck.FAILED, str(exc))
+        if operation.needs_id:
+            return CheckedOperation(operation, Precheck.SKIPPED)
         if "DryRun" not in shape.members:
             return CheckedOperation(operation, Precheck.PARAMS_OK)
         try:
@@ -254,8 +285,10 @@ def _problem(issue: Issue) -> Problem:
     return Problem(issue.message, ("spec", *issue.path))
 
 
-def spec_diff(old: Spec, new: Spec) -> str:
-    """Unified diff of the two specs, empty if they are equal (§3.4)."""
-    before, after = (dump_yaml(spec_data(spec)).splitlines() for spec in (old, new))
+def spec_diff(old: Spec | None, new: Spec | None) -> str:
+    """Unified diff of the two specs, empty if they are equal (§3.4). None: no resource."""
+    before, after = (
+        [] if spec is None else dump_yaml(spec_data(spec)).splitlines() for spec in (old, new)
+    )
     names = t("mutation.current"), t("mutation.desired")
     return "\n".join(difflib.unified_diff(before, after, *names, lineterm=""))

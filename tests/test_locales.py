@@ -38,6 +38,8 @@ DYNAMIC_PREFIXES = (
     "change.status.",
     "change.result.",
     "mutation.sg.",
+    "mutation.instance.",
+    "action.on.",
 )
 
 

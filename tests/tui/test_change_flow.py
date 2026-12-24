@@ -28,9 +28,10 @@ from aws_ops_pane.tui.screens.change import (
     ResultScreen,
 )
 from aws_ops_pane.tui.screens.detail import DetailScreen
-from aws_ops_pane.tui.screens.dialogs import ConfirmScreen
+from aws_ops_pane.tui.screens.dialogs import ConfirmScreen, PickerScreen
 from aws_ops_pane.tui.services import AwsServices
 from aws_ops_pane.tui.widgets.bars import KeyHints
+from aws_ops_pane.tui.widgets.resource_table import ResourceTable
 from tests.audit.helpers import git
 from tests.conftest import TEST_REGION
 from tests.tui.fakes import text_of
@@ -272,7 +273,7 @@ async def test_read_only_and_unsupported_types(world: World) -> None:  # MUT-13,
         await ready(app, pilot)
         app.main.select_view("iam.instance-profile")
         await pilot.press("e")
-        await until(pilot, lambda: "cannot be edited" in notes(app))
+        await until(pilot, lambda: "not available here: Update" in notes(app))
     assert world.seen == []
 
 
@@ -324,6 +325,95 @@ async def test_edit_rules_and_targets(world: World) -> None:
     (target,) = elbv2.describe_target_health(TargetGroupArn=arn)["TargetHealthDescriptions"]
     assert target["Target"]["Id"] == "10.0.0.5"
     assert len(git(world.audit, "log", "--format=%s").splitlines()) == 4
+
+
+def instance_state(world: World, instance: str) -> str:
+    found = world.ec2.describe_instances(InstanceIds=[instance])["Reservations"]
+    return str(found[0]["Instances"][0]["State"]["Name"])
+
+
+async def test_create_and_delete_a_security_group(world: World) -> None:
+    """TUI-15, MUT-02, MUT-10, CAT-05."""
+    app = world.app()
+
+    def fill(text: str) -> str | int:
+        assert f"vpc_id: {world.vpc_id}" in text and "id:" not in text.split("spec:")[0].split()
+        return replacing(
+            ('group_name: ""', "group_name: web"), ('description: ""', "description: Web servers")
+        )(text)
+
+    world.edits = [
+        lambda text: replacing(("tags:", "tags:\n    team: web"))(text),  # names are missing
+        fill,
+    ]
+    async with app.run_test(size=(120, 40)) as pilot:
+        await ready(app, pilot)
+        app.main.select_view("ec2.security-group")
+        await pilot.pause()
+        await pilot.press("n")
+        await until(pilot, shows(pilot, ProblemsScreen))
+        assert "spec.group_name: is required" in text_of(app.screen.query_one("#problems", Static))
+        await pilot.press("e")
+        await until(pilot, shows(pilot, PreviewScreen))
+        assert "Create web" in visible(app) and "ec2:CreateSecurityGroup" in visible(app)
+        await pilot.press("a")
+        await until(pilot, shows(pilot, ConfirmApplyScreen))
+        await pilot.press("y")
+        await until(pilot, idle(app))
+        graph = app.main.graph
+        assert graph is not None
+        (group,) = [res for res in graph.resources("ec2.security-group") if res.name == "web"]
+        assert group.tags == {"team": "web"}
+
+        table = app.main.query_one(ResourceTable)
+        await until(pilot, lambda: table.row_count == 2)
+        while table.current_key != group.key:
+            await pilot.press("down")
+        await pilot.press("d")
+        await until(pilot, shows(pilot, PreviewScreen))
+        assert "Edit" not in text_of(app.screen.query_one(KeyHints))
+        await pilot.press("e", "a")  # there is nothing to edit
+        await until(pilot, shows(pilot, ConfirmApplyScreen))
+        app.screen.query_one(Input).value = group.key.id
+        await pilot.press("enter")
+        await until(pilot, idle(app))
+        assert app.main.graph is not None and app.main.graph.get(group.key) is None
+    subjects = git(world.audit, "log", "--format=%s").splitlines()
+    kind = "ec2.security-group"
+    assert subjects == [
+        f"apply({kind}): delete {group.key.id} (web) [success]",
+        f"pre({kind}): delete {group.key.id} (web)",
+        f"apply({kind}): create {group.key.id} (web) [success]",
+        f"pre({kind}): create (web)",
+    ]
+
+
+async def test_stop_and_start_an_instance(world: World) -> None:  # TUI-15, MUT-15
+    subnet = world.ec2.create_subnet(VpcId=world.vpc_id, CidrBlock="10.0.0.0/24")["Subnet"]
+    image = world.ec2.describe_images(Owners=["amazon"])["Images"][0]["ImageId"]
+    instance = world.ec2.run_instances(
+        ImageId=image, MinCount=1, MaxCount=1, SubnetId=subnet["SubnetId"]
+    )["Instances"][0]["InstanceId"]
+    app = world.app()
+    async with app.run_test(size=(80, 24)) as pilot:
+        await ready(app, pilot)
+        app.main.select_view("ec2.instance")
+        await pilot.pause()
+        for name, state in (("stop", "stopped"), ("start", "running")):
+            await pilot.press("a")
+            await until(pilot, shows(pilot, PickerScreen))
+            await pilot.press(*name, "enter")
+            await until(pilot, shows(pilot, PreviewScreen))
+            await pilot.press("a")
+            await until(pilot, shows(pilot, ConfirmApplyScreen))
+            await pilot.press("y")
+            await until(pilot, idle(app))
+            assert instance_state(world, instance) == state
+        await pilot.press("a")
+        await until(pilot, shows(pilot, PickerScreen))
+        await pilot.press(*"start", "enter")
+        await until(pilot, lambda: "needs it to be stopped" in notes(app))
+    assert world.seen == []
 
 
 async def test_failed_record_applies_nothing(world: World) -> None:  # MUT-12

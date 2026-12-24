@@ -12,7 +12,7 @@ from aws_ops_pane.config.settings import Settings
 from aws_ops_pane.core.errors import AppError
 from aws_ops_pane.core.graph import ResourceGraph
 from aws_ops_pane.core.i18n import t
-from aws_ops_pane.core.model import ResourceKey
+from aws_ops_pane.core.model import Resource, ResourceKey
 from aws_ops_pane.core.mutator import Spec
 from aws_ops_pane.core.registry import AdapterRegistry
 from aws_ops_pane.core.timefmt import now_utc
@@ -49,7 +49,11 @@ class ChangeService:
 
     def new_draft(self, template: Template) -> Draft:
         return Draft.create(
-            self._drafts_dir, template.kind, template.target.id, template.text, now_utc()
+            self._drafts_dir,
+            template.kind,
+            template.target.id or template.action,
+            template.text,
+            now_utc(),
         )
 
     def edit(self, draft: Draft) -> int:
@@ -70,6 +74,10 @@ class ChangeService:
     def start(self, key: ResourceKey, action: str, graph: ResourceGraph) -> Template:
         self._writable()
         return self._gate.start(key, action, graph)
+
+    def start_create(self, type_id: str, near: Resource | None, graph: ResourceGraph) -> Template:
+        self._writable()
+        return self._gate.start_create(type_id, near, graph)
 
     def prepare(
         self, template: Template, desired: Spec, request: str, graph: ResourceGraph

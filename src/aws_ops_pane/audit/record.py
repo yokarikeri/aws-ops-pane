@@ -68,6 +68,7 @@ class ChangeRecord(_Model):
     kind: str
     action: str
     target: str
+    """The id. Empty until the resource has been created."""
     target_name: str | None = None
     scope: list[str]
     """``<type_id>/<id>`` of every resource in the snapshots."""

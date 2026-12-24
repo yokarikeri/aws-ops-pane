@@ -41,10 +41,12 @@ class JumpRequest:
 
 
 @dataclass(frozen=True, slots=True)
-class EditRequest:
+class ChangeRequest:
     """Ask the main screen to start changing the resource."""
 
     key: ResourceKey
+    action: str
+    """Empty: let the user choose one of the actions of the type."""
 
 
 def _json_default(value: object) -> str:
@@ -69,10 +71,12 @@ def _rich_table(definition: DetailTable) -> Table:
     return table
 
 
-class DetailScreen(Screen[JumpRequest | EditRequest | None]):
+class DetailScreen(Screen[JumpRequest | ChangeRequest | None]):
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("escape", "close", "action.back", key_display="Esc"),
-        Binding("e", "edit", "action.edit"),
+        Binding("e", "change('update')", "action.edit"),
+        Binding("d", "change('delete')", "action.delete"),
+        Binding("a", "change('')", "action.actions"),
         Binding("1", "tab('overview')", "detail.overview"),
         Binding("2", "tab('related')", "detail.related"),
         Binding("3", "tab('json')", "detail.json"),
@@ -199,8 +203,8 @@ class DetailScreen(Screen[JumpRequest | EditRequest | None]):
         if tab == "related":
             self.query_one("#detail-related", OptionList).focus()
 
-    def action_edit(self) -> None:
-        self.dismiss(EditRequest(self._res.key))
+    def action_change(self, action: str) -> None:
+        self.dismiss(ChangeRequest(self._res.key, action))
 
     def action_close(self) -> None:
         self.dismiss(None)

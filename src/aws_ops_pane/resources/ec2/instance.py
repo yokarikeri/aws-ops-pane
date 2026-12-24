@@ -16,6 +16,7 @@ from aws_ops_pane.core.graph import ResourceGraph
 from aws_ops_pane.core.model import Resource
 from aws_ops_pane.core.registry import register
 from aws_ops_pane.resources.ec2.common import Ec2Adapter
+from aws_ops_pane.resources.ec2.power import InstanceMutator
 
 
 def _instance_profile(res: Resource, _graph: ResourceGraph) -> list[str]:
@@ -31,6 +32,7 @@ class InstanceAdapter(Ec2Adapter):
     result_key = "Reservations"
     id_field = "InstanceId"
     id_filter = "instance-id"
+    mutator = InstanceMutator()
     set_like_paths = (
         "BlockDeviceMappings",
         "NetworkInterfaces",

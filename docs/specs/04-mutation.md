@@ -78,10 +78,18 @@ class Mutator[SpecT: Spec](ABC):
 
     def to_spec(self, res: Resource, graph: ResourceGraph) -> SpecT: ...
     def notes(self, res: Resource) -> Mapping[str, Sequence[str]]: ...  # 項目のコメントに足す行
-    def resolve(self, current: Resource, new: SpecT) -> SpecT: ...  # 省略と表記の揺れを補う
+    def resolve(self, current: Resource | None, new: SpecT, graph: ResourceGraph) -> SpecT: ...  # 省略と表記の揺れを補う
     def validate(self, old: SpecT, new: SpecT, graph: ResourceGraph) -> Sequence[Issue]: ...
     def plan(self, action: str, current: Resource, old: SpecT, new: SpecT) -> Plan: ...
     def reached(self, desired: SpecT, actual: SpecT) -> bool: ...  # 変更が読み取りに現れたか
+    # 編集を要しない操作 (delete、start など)
+    def check(self, action: str, current: Resource, graph: ResourceGraph) -> Sequence[Issue]: ...
+    def acted(self, action: str, res: Resource) -> bool: ...  # 操作が読み取りに現れたか
+    # 作成
+    def blank(self, near: Resource | None, graph: ResourceGraph) -> SpecT: ...  # テンプレートの初期値
+    def new_name(self, new: SpecT) -> str: ...
+    def plan_create(self, new: SpecT) -> Plan: ...
+
     def scope(self, current: Resource, plan: Plan) -> Sequence[ResourceKey]: ...
 
 
@@ -92,6 +100,7 @@ class Operation:
     params: Mapping[str, Any]
     summary: str  # i18n 済みの 1 行の説明
     destructive: bool = False
+    creates: str = ""  # 作成する操作だけ。応答の中の ID の位置 (JMESPath)
 
 
 @dataclass(frozen=True)
@@ -99,9 +108,11 @@ class Plan:
     operations: tuple[Operation, ...]
 ```
 
-- 作成 (Phase 04) で要るもの (テンプレートの初期値、対象の無い計画) は、そのときに足す。
+- 作成の計画では、最初の操作の `creates` が、応答のどこに新しい ID があるかを示す。後の操作は、ID の代わりに `CREATED` を書く。実行時に本物の ID へ置き換える。1 つの計画で作るリソースは 1 つに限る。
+- `blank()` の `near` は、一覧で選んでいるリソース。同じ VPC に作る、といった初期値に使う。
 - `plan()` は元の応答 (`current`) も受け取る。AWS の表記のまま送り返す必要がある変更があるため。
 - spec モデルは `core.mutator.Spec` を継承する (`extra="forbid"`)。項目には `Annotated` で `SpecField` (説明の i18n キー、読み取り専用か) を付ける。
+- 読み取り専用は「作成後は変えられない」という意味で、作成では入力を求める項目になる。
 - 読み取り専用の項目はフィールドのメタデータで示し、共通基盤が元の値との一致を検証する。
 - `plan()` は操作の順序に責任を持つ。接続を切らさない順にする (例: ルールは追加してから削除)。
 - `scope()` は前後のスナップショットを取る対象を返す。対象そのものに加えて、影響を受ける別のリソースがあれば含める。
@@ -132,6 +143,8 @@ class Plan:
 6. DryRun に対応しない操作は、`iam:SimulatePrincipalPolicy` で許可されているかを調べる。対象の ARN と、操作と同名の IAM アクションを渡す。権限が無いなどで呼べないとき、条件キーの値が足りず判断できないときは、何も言わずに `PARAMS OK` のままにする。
 7. プレビューを表示する。
 
+`create` では 1 を行わない (対象がまだ無い)。`delete` と種別固有のアクションはエディタとゲート 1 を通さず、2 で `check()` を呼ぶ。差分は、`create` では全項目の追加、`delete` では全項目の削除として示し、アクションでは出さない。
+
 適用の直前にも、状態ハッシュをもう一度比べる。プレビューを開いたまま時間が経つことがあるため。
 
 操作ごとの検証レベル:
@@ -143,7 +156,7 @@ class Plan:
 | `POLICY OK` | DryRun の無い API で、パラメータ検証に加えて、IAM のポリシーシミュレーションでも許可された |
 | `POLICY DENIED` | シミュレーションで拒否された。シミュレーションは誤ることがあるので、警告に留めて適用は止めない |
 | `FAILED` | パラメータ検証か DryRun が失敗した。適用できない |
-| `SKIPPED` | 前の操作の結果に依存するため DryRun できない (作成したリソースの ID を使う操作など)。作成とともに Phase 04 で足す |
+| `SKIPPED` | 前の操作の結果に依存するため DryRun できない (作成したリソースの ID を使う操作)。パラメータはローカルで検証する |
 
 DryRun に対応するかは、サービスモデルの入力に `DryRun` があるかで自動判定する。botocore 1.44.3 では EC2 の 823 操作中 779 が対応し、ELBv2 と IAM は対応しない。
 
@@ -196,6 +209,7 @@ Plan (2 operations)
 - 1 操作ごとに結果 (成功、エラーコード、メッセージ、リクエスト ID) を記録する。
 - 応答が無いまま切れた操作 (読み取りタイムアウトなど) は、効いたかどうか分からないので `unknown` と記録し、失敗と同じく止める。
 - AWS の読み取りは結果整合なので、全成功のときは、対象に変更が現れる (`reached()`) まで最大約 5 秒待ってから適用後の状態を記録する。
+- 作成したばかりのリソースは、AWS の別の部分にまだ知られていないことがある。その ID を使う操作が「見つからない」で失敗したときだけ、1 秒おきに 4 回までやり直す。
 - 失敗したら残りを実行しない。結果は、全成功なら `success`、1 つも成功していなければ `failed`、途中まで成功していれば `partial`。
 - 自動のロールバックはしない。途中で止まった状態を記録と画面で明示し、利用者が現状から再編集できるようにする。
 - 完了後、`scope()` のキーを再取得してグラフに反映する ([RES-10](02-resource-graph.md))。
@@ -234,5 +248,5 @@ Phase 04 以降の対象は [リソースカタログ](08-resource-catalog.md) �
 
 - 保留: 状態が変わっていたときに、利用者の編集を最新の状態へ自動で引き継ぐ機能 (3 方向マージ)。当面はテンプレートの作り直しのみ。
 - 決定: DryRun の無い API では `iam:SimulatePrincipalPolicy` で権限を事前確認する (2026-12-24)。SCP による拒否も分かり、追加の呼び出しは 2 回で済む。呼び出し元が引き受けたロールなら、ロールの ARN を `GetRole` で引く必要がある (STS の ARN は受け付けない)。
-- 未決: 作成系の計画で、前の操作の出力を後の操作に渡す仕組み (`Operation` に出力の取り出し規則を持たせる)。Phase 04 の着手時に設計する。
+- 決定 (2026-12-24、P4-01): 作成系の計画では、`Operation.creates` で新しい ID を取り出し、後の操作の `CREATED` を置き換える (§3.2)。作るリソースを 1 つに限れば、これで足りる。
 - 決定: セキュリティグループのルール ID を利用者に意識させない。変更ドキュメントにルール ID を出さず、ルールは内容 (プロトコル、ポート、送信元) で識別する。ルール ID を直接扱う用途は AWS CLI の領分とする。内部の実装でルール ID を使うことは妨げない。

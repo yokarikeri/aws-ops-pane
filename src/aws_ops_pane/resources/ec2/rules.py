@@ -10,9 +10,20 @@ from pydantic import AfterValidator, model_validator
 from aws_ops_pane.core.graph import ResourceGraph
 from aws_ops_pane.core.i18n import t
 from aws_ops_pane.core.model import Resource, ResourceKey
-from aws_ops_pane.core.mutator import Issue, Operation, Plan, Spec, SpecField
+from aws_ops_pane.core.mutator import (
+    CREATE,
+    CREATED,
+    DELETE,
+    UPDATE,
+    Issue,
+    Operation,
+    Plan,
+    Spec,
+    SpecField,
+)
+from aws_ops_pane.core.timefmt import now_utc
 from aws_ops_pane.resources.ec2.tagging import Ec2TagApi
-from aws_ops_pane.resources.tags import TagsSpec, user_tags
+from aws_ops_pane.resources.tags import TagsSpec, tag_list, user_tags
 
 TYPE_ID = "ec2.security-group"
 INGRESS = "IpPermissions"
@@ -28,6 +39,10 @@ _PROTOCOLS = {"-1": ALL, "1": "icmp", "6": "tcp", "17": "udp", "58": "icmpv6"}
 _ICMP = ("icmp", "icmpv6")
 _WITH_PORTS = ("tcp", "udp")
 _MAX_PORT = 65535
+_MAX_TEXT = 255
+_VPC = "ec2.vpc"
+_EVERYTHING = {"IpProtocol": "-1", "IpRanges": [{"CidrIp": "0.0.0.0/0"}]}
+"""The outbound rule that AWS gives to every new group."""
 
 _PORTS = re.compile(r"^(\d{1,5})(?:\s*-\s*(\d{1,5}))?$")
 _ICMP_TYPE = re.compile(r"^type (\d{1,3})(?: code (\d{1,3}))?$")
@@ -198,6 +213,29 @@ class SecurityGroupSpec(TagsSpec):
     ]
 
 
+def _identity_issues(new: SecurityGroupSpec, graph: ResourceGraph) -> Iterator[Issue]:
+    """What only matters for a new group: it cannot be changed afterwards."""
+
+    def issue(field: str, key: str, **values: object) -> Issue:
+        return Issue("error", t(key, **values), (field,))
+
+    for field in ("group_name", "description"):
+        value = getattr(new, field)
+        if not value.strip():
+            yield issue(field, "mutation.error.missing")
+        elif not _DESCRIPTION.match(value) or len(value) > _MAX_TEXT:
+            yield issue(field, "mutation.sg.description")
+    if new.group_name.startswith("sg-") or new.group_name == "default":
+        yield issue("group_name", "mutation.sg.name")
+    if not new.vpc_id:
+        yield issue("vpc_id", "mutation.error.missing")
+    elif graph.is_loaded(_VPC) and graph.get(ResourceKey(_VPC, new.vpc_id)) is None:
+        yield issue("vpc_id", "mutation.unknown_vpc", vpc=new.vpc_id)
+    for group in graph.resources(TYPE_ID):
+        if (group.raw.get("GroupName"), group.raw.get("VpcId")) == (new.group_name, new.vpc_id):
+            yield issue("group_name", "mutation.sg.taken", id=group.key.id)
+
+
 # --------------------------------------------------------------------------- writing
 
 
@@ -252,6 +290,7 @@ class SecurityGroupMutator(Ec2TagApi[SecurityGroupSpec]):
     """Rules and tags. Rules are added before others are removed, so nobody is cut off."""
 
     spec_model = SecurityGroupSpec
+    actions = frozenset({CREATE, UPDATE, DELETE})
 
     def to_spec(self, res: Resource, graph: ResourceGraph) -> SecurityGroupSpec:
         def rules(side: str, peer_field: str) -> list[dict[str, Any]]:
@@ -281,8 +320,12 @@ class SecurityGroupMutator(Ec2TagApi[SecurityGroupSpec]):
             }
         )
 
-    def resolve(self, current: Resource, new: SecurityGroupSpec) -> SecurityGroupSpec:
+    def resolve(
+        self, current: Resource | None, new: SecurityGroupSpec, graph: ResourceGraph
+    ) -> SecurityGroupSpec:
         """``<own account>/sg-…`` is the same as ``sg-…``."""
+        if current is None:
+            return new
         own = f"{current.raw.get('OwnerId')}/"
 
         def shortened[R: (IngressRule, EgressRule)](rules: tuple[R, ...], field: str) -> Any:
@@ -299,11 +342,12 @@ class SecurityGroupMutator(Ec2TagApi[SecurityGroupSpec]):
     def validate(
         self, old: SecurityGroupSpec, new: SecurityGroupSpec, graph: ResourceGraph
     ) -> Sequence[Issue]:
+        issues = [] if old.group_name else list(_identity_issues(new, graph))
         if not graph.is_loaded(TYPE_ID):
-            return ()
+            return issues
         known = {rule.peer for rule in (*old.ingress, *old.egress)}
         wanted = dict.fromkeys(rule.peer for rule in (*new.ingress, *new.egress))
-        return [
+        return issues + [
             Issue("warning", t("mutation.sg.unknown_group", group=peer))
             for peer in wanted
             if peer.startswith("sg-")
@@ -311,9 +355,71 @@ class SecurityGroupMutator(Ec2TagApi[SecurityGroupSpec]):
             and graph.get(ResourceKey(TYPE_ID, peer)) is None
         ]
 
+    # ------------------------------------------------------------------ create and delete
+
+    def blank(self, near: Resource | None, graph: ResourceGraph) -> SecurityGroupSpec:
+        """In the network of the selected group, or in the only one there is."""
+        vpcs = graph.resources(_VPC)
+        vpc = near.raw.get("VpcId") if near is not None else None
+        if not vpc and len(vpcs) == 1:
+            vpc = vpcs[0].key.id
+        everything = EgressRule(protocol=ALL, ports=ALL, destination="0.0.0.0/0")
+        return SecurityGroupSpec(
+            group_name="",
+            description="",
+            vpc_id=vpc or "",
+            ingress=(),
+            egress=(everything,),
+            tags={},
+        )
+
+    def new_name(self, new: SecurityGroupSpec) -> str:
+        return new.group_name
+
+    def plan_create(self, new: SecurityGroupSpec) -> Plan:
+        params: dict[str, Any] = {
+            "GroupName": new.group_name,
+            "Description": new.description,
+            "VpcId": new.vpc_id,
+        }
+        if new.tags:
+            tags = {"ResourceType": "security-group", "Tags": tag_list(new.tags)}
+            params["TagSpecifications"] = [tags]
+        text = t("mutation.sg.create", name=new.group_name, vpc=new.vpc_id)
+        create = Operation("ec2", "CreateSecurityGroup", params, text, creates="GroupId")
+        fresh = Resource(
+            ResourceKey(TYPE_ID, CREATED),
+            {"VpcId": new.vpc_id, EGRESS: [_EVERYTHING]},
+            name=None,
+            arn=None,
+            tags=new.tags,
+            fetched_at=now_utc(),
+        )
+        rules = self.plan(UPDATE, fresh, self.to_spec(fresh, ResourceGraph()), new)
+        return Plan((create, *rules.operations))
+
+    def check(self, action: str, current: Resource, graph: ResourceGraph) -> Sequence[Issue]:
+        if current.raw.get("GroupName") == "default":
+            return [Issue("error", t("mutation.sg.default"))]
+        users = [ref.key for refs in graph.refs(current.key).values() for ref in refs]
+        names = sorted({graph.display_name(key) for key in users if key.type_id != _VPC})
+        if not names:
+            return ()
+        shown = ", ".join(names[:5]) + (" …" if len(names) > 5 else "")
+        return [Issue("warning", t("mutation.sg.in_use", users=shown))]
+
+    def _delete(self, current: Resource) -> Plan:
+        text = t("mutation.sg.delete", name=current.label)
+        params = {"GroupId": current.key.id}
+        return Plan((Operation("ec2", "DeleteSecurityGroup", params, text, destructive=True),))
+
+    # ------------------------------------------------------------------ update
+
     def plan(
         self, action: str, current: Resource, old: SecurityGroupSpec, new: SecurityGroupSpec
     ) -> Plan:
+        if action == DELETE:
+            return self._delete(current)
         add: list[Operation] = []
         describe: list[Operation] = []
         remove: list[Operation] = []

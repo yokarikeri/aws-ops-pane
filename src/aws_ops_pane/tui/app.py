@@ -20,6 +20,7 @@ from aws_ops_pane.core.errors import AppError, AuthExpiredError, LoadCancelledEr
 from aws_ops_pane.core.graph import LoadStatus, ResourceGraph
 from aws_ops_pane.core.i18n import english, t
 from aws_ops_pane.core.model import Resource, ResourceKey
+from aws_ops_pane.core.mutator import CREATE, DELETE, UPDATE
 from aws_ops_pane.mutation.executor import Outcome
 from aws_ops_pane.tui.change_flow import ChangeFlow
 from aws_ops_pane.tui.screens.dialogs import ConfirmScreen, HelpScreen, PickerItem, PickerScreen
@@ -264,28 +265,61 @@ class OpsPaneApp(App[None]):
 
     # ------------------------------------------------------------------ changes (TUI-15)
 
-    def on_main_screen_edit_requested(self, event: MainScreen.EditRequested) -> None:
+    def on_main_screen_change_requested(self, event: MainScreen.ChangeRequested) -> None:
         connection, graph = self._connection, self._main.graph
         if connection is None or graph is None or self._changing:
             return
-        adapter = self.services.registry.get(event.key.type_id)
+        adapter = self.services.registry.get(event.type_id)
+        actions = (
+            adapter.mutator.actions if adapter is not None and adapter.mutator else frozenset()
+        )
+        own = sorted(actions - {CREATE, UPDATE, DELETE})
         reason = None
         if connection.context.read_only:
             reason = t("mutation.read_only_context")
-        elif adapter is None or adapter.mutator is None:
-            title = t(adapter.title) if adapter is not None else event.key.type_id
-            reason = t("mutation.unsupported", type=title)
+        elif event.action not in actions and not (own and not event.action):
+            title = t(adapter.title) if adapter is not None else event.type_id
+            action = t(f"action.on.{event.action or 'actions'}")
+            reason = t("mutation.unsupported", type=title, action=action)
         if reason is not None:
             self.notify(reason, severity="warning", markup=False)
             return
-        self._changing = True
-        self._change(connection, graph, event.key)
+        if event.action:
+            self._start_change(connection, graph, event.action, event)
+            return
+
+        def chosen(action: str | None) -> None:
+            if action is not None and connection is self._connection:
+                self._start_change(connection, graph, action, event)
+
+        items = [PickerItem(action, t(f"action.on.{action}")) for action in own]
+        assert event.key is not None
+        title = t("picker.action", name=graph.display_name(event.key))
+        self.push_screen(PickerScreen(title, items), chosen)
+
+    def _start_change(
+        self,
+        connection: Connection,
+        graph: ResourceGraph,
+        action: str,
+        event: MainScreen.ChangeRequested,
+    ) -> None:
+        if not self._changing:
+            self._changing = True
+            self._change(connection, graph, action, event.type_id, event.key)
 
     @work(group="change")
-    async def _change(self, connection: Connection, graph: ResourceGraph, key: ResourceKey) -> None:
+    async def _change(
+        self,
+        connection: Connection,
+        graph: ResourceGraph,
+        action: str,
+        type_id: str,
+        key: ResourceKey | None,
+    ) -> None:
         try:
             flow = ChangeFlow(self, self.services.changes(connection), graph)
-            outcome = await flow.update(key)
+            outcome = await flow.run(action, type_id, key)
             if outcome is not None:
                 self._show_changed(connection, outcome)
                 await flow.report(outcome)

@@ -39,7 +39,7 @@ def group(ingress: list[dict[str, Any]], egress: list[dict[str, Any]] | None = N
 def operations(res: Resource, **changes: Any) -> tuple[Operation, ...]:
     old = MUTATOR.to_spec(res, GRAPH)
     data = {**old.model_dump(), **changes}
-    new = MUTATOR.resolve(res, SecurityGroupSpec.model_validate(data))
+    new = MUTATOR.resolve(res, SecurityGroupSpec.model_validate(data), GRAPH)
     return MUTATOR.plan("update", res, old, new).operations
 
 

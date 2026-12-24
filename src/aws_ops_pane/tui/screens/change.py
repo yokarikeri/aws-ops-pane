@@ -14,6 +14,7 @@ from textual.widgets import Input, Static
 from aws_ops_pane.audit.record import OperationResult
 from aws_ops_pane.aws.context import AwsContext
 from aws_ops_pane.core.i18n import t
+from aws_ops_pane.core.mutator import CREATE, UPDATE
 from aws_ops_pane.mutation.document import Problem
 from aws_ops_pane.mutation.executor import Outcome
 from aws_ops_pane.mutation.gates import Precheck, Proposal
@@ -24,6 +25,7 @@ _PRECHECKS = {
     Precheck.DRY_RUN_OK: ("DRY-RUN OK", "green"),
     Precheck.POLICY_OK: ("POLICY OK", "green"),
     Precheck.PARAMS_OK: ("PARAMS OK", "yellow"),
+    Precheck.SKIPPED: ("SKIPPED", "yellow"),
     Precheck.POLICY_DENIED: ("POLICY DENIED", "bold yellow"),
     Precheck.FAILED: ("FAILED", "bold red"),
 }
@@ -108,6 +110,7 @@ class PreviewScreen(Screen[Literal["apply", "edit"] | None]):
     def __init__(self, proposal: Proposal) -> None:
         super().__init__()
         self._proposal = proposal
+        self._editable = proposal.template.action in (CREATE, UPDATE)
 
     def compose(self) -> ComposeResult:
         proposal = self._proposal
@@ -117,11 +120,14 @@ class PreviewScreen(Screen[Literal["apply", "edit"] | None]):
         with VerticalScroll(id="preview"):
             for warning in proposal.warnings:
                 yield Static(f"⚠ {warning}", classes="preview-warning", markup=False)
-            yield Static(_diff_text(proposal.diff), id="preview-diff")
+            if proposal.diff:
+                yield Static(_diff_text(proposal.diff), id="preview-diff")
             count = len(proposal.operations)
             yield Static(t("change.plan", count=count), classes="detail-table-title", markup=False)
             yield Static(_plan_table(proposal), id="preview-plan")
             notes = [t("change.dry_run_note")]
+            if any(item.precheck is Precheck.SKIPPED for item in proposal.operations):
+                notes.append(t("change.skipped_note"))
             if any(item.precheck is Precheck.POLICY_DENIED for item in proposal.operations):
                 notes.append(t("change.policy_note"))
             if proposal.blocked:
@@ -130,7 +136,12 @@ class PreviewScreen(Screen[Literal["apply", "edit"] | None]):
         yield KeyHints(id="key-hints")
 
     def on_mount(self) -> None:
-        shown = self.BINDINGS[1:] if self._proposal.blocked else self.BINDINGS
+        apply, edit, cancel = self.BINDINGS
+        shown = [
+            *([] if self._proposal.blocked else [apply]),
+            *([edit] if self._editable else []),
+            cancel,
+        ]
         self.query_one(KeyHints).show(shown)
         self.query_one("#preview").focus()
 
@@ -141,17 +152,19 @@ class PreviewScreen(Screen[Literal["apply", "edit"] | None]):
             self.dismiss("apply")
 
     def action_edit(self) -> None:
-        self.dismiss("edit")
+        if self._editable:
+            self.dismiss("edit")
 
     def action_cancel(self) -> None:
         self.dismiss(None)
 
 
 def _target_text(proposal: Proposal) -> str:
-    current = proposal.current
-    if current.name in (None, current.key.id):
-        return current.key.id
-    return f"{current.name} ({current.key.id})"
+    action = t(f"action.on.{proposal.template.action}")
+    target, name = proposal.template.target.id, proposal.name
+    if name and target and name != target:
+        return f"{action} {name} ({target})"
+    return f"{action} {target or name}"
 
 
 class ConfirmApplyScreen(ModalScreen[bool]):

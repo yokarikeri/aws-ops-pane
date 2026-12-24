@@ -19,6 +19,7 @@ from aws_ops_pane.core.adapter import ColumnDef
 from aws_ops_pane.core.graph import LoadState, LoadStatus, ResourceGraph
 from aws_ops_pane.core.i18n import t
 from aws_ops_pane.core.model import ResourceKey
+from aws_ops_pane.core.mutator import CREATE
 from aws_ops_pane.core.registry import AdapterRegistry
 from aws_ops_pane.core.view import SortDirection, ViewDef
 from aws_ops_pane.tui import markdown
@@ -26,8 +27,8 @@ from aws_ops_pane.tui.nav import NavStack, RelatedFilter, ViewState
 from aws_ops_pane.tui.rows import Row, build_rows, filter_rows, sort_rows, visible_columns
 from aws_ops_pane.tui.screens.columns import ColumnsScreen, search_text
 from aws_ops_pane.tui.screens.detail import (
+    ChangeRequest,
     DetailScreen,
-    EditRequest,
     EnrichFn,
     JumpRequest,
     resource_json,
@@ -49,7 +50,10 @@ class MainScreen(Screen[None]):
         Binding("slash", "filter", "action.filter", key_display="/"),
         Binding("enter", "detail", "action.detail", key_display="Enter"),
         Binding("r", "related", "action.related"),
-        Binding("e", "edit", "action.edit"),
+        Binding("e", "change('update')", "action.edit"),
+        Binding("a", "change('')", "action.actions"),
+        Binding("n", "change('create')", "action.new"),
+        Binding("d", "change('delete')", "action.delete"),
         Binding("escape", "back", "action.back", key_display="Esc"),
         Binding("y", "copy", "action.copy"),
         Binding("s", "sort", "action.sort"),
@@ -70,9 +74,13 @@ class MainScreen(Screen[None]):
             super().__init__()
             self.text = text
 
-    class EditRequested(Message):
-        def __init__(self, key: ResourceKey) -> None:
+    class ChangeRequested(Message):
+        """``key`` is the selected resource. An empty action asks which one."""
+
+        def __init__(self, action: str, type_id: str, key: ResourceKey | None) -> None:
             super().__init__()
+            self.action = action
+            self.type_id = type_id
             self.key = key
 
     class ViewPrefsChanged(Message):
@@ -521,17 +529,20 @@ class MainScreen(Screen[None]):
         )
         self.app.push_screen(screen, self._on_detail_closed)
 
-    def _on_detail_closed(self, request: JumpRequest | EditRequest | None) -> None:
-        if isinstance(request, EditRequest):
-            self.post_message(self.EditRequested(request.key))
+    def _on_detail_closed(self, request: JumpRequest | ChangeRequest | None) -> None:
+        if isinstance(request, ChangeRequest):
+            key = request.key
+            self.post_message(self.ChangeRequested(request.action, key.type_id, key))
         elif request is not None:
             self.jump(request)
 
-    def action_edit(self) -> None:
-        """Change the selected resource in the editor (TUI-15)."""
+    def action_change(self, action: str) -> None:
+        """Change the selected resource, or create one of the same type (TUI-15)."""
         key = self.query_one(ResourceTable).current_key
-        if key is not None:
-            self.post_message(self.EditRequested(key))
+        state = self._nav.current
+        if state is not None and (key is not None or action == CREATE):
+            type_id = self._views[state.view_id].row_type
+            self.post_message(self.ChangeRequested(action, type_id, key))
 
     def action_related(self) -> None:
         key = self.query_one(ResourceTable).current_key

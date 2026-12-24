@@ -35,13 +35,14 @@ class Completion:
 
 
 def commit_message(record: ChangeRecord, stage: str) -> str:
+    target = f" {record.target}" if record.target else ""
     name = f" ({' '.join(record.target_name.split())})" if record.target_name else ""
     done = f" [{record.status}]" if record.status is not ChangeStatus.PENDING else ""
     when = record.finished_at or record.started_at
     apis = ", ".join(dict.fromkeys(f"{op.service}:{op.api}" for op in record.operations))
     return "\n".join(
         (
-            f"{stage}({record.kind}): {record.action} {record.target}{name}{done}",
+            f"{stage}({record.kind}): {record.action}{target}{name}{done}",
             "",
             f"Change-Id: {record.change_id}",
             f"Profile: {record.context.profile}",
@@ -86,6 +87,11 @@ class ActiveChange:
             self._recorder.store.write_record(self.record)
         except OSError:
             log.exception("cannot save the progress of %s", self.record.change_id)
+
+    def created(self, key: ResourceKey) -> None:
+        """The change has created this resource: it now belongs to the record."""
+        self.record.target = key.id
+        self.record.scope.append(str(key))
 
     def complete(self, status: ChangeStatus | None = None) -> Completion:
         """Record the results and the state after the change. Does not raise."""

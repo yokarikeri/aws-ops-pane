@@ -56,7 +56,7 @@ def change(connection: Connection) -> Change:
         current = fetch_current(registry, *connection, [key])[key]
         old = mutator.to_spec(current, graph)
         written = mutator.spec_model.model_validate({**old.model_dump(), **fields})
-        new = mutator.resolve(current, written)
+        new = mutator.resolve(current, written, graph)
         issues = mutator.validate(old, new, graph)
         assert not [issue for issue in issues if issue.severity == "error"]
         operations = mutator.plan("update", current, old, new).operations

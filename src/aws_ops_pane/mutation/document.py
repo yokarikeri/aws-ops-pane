@@ -13,17 +13,19 @@ from ruamel.yaml.resolver import BaseResolver
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
 from aws_ops_pane.core.i18n import t
-from aws_ops_pane.core.mutator import Path, Spec
+from aws_ops_pane.core.mutator import CREATE, Path, Spec
 
 API_VERSION = "aws-ops-pane/v1"
 _ERRORS_BEGIN = "# ==== aws-ops-pane: "
 _ERRORS_END = "# ==== aws-ops-pane: end ===="
 _TARGET_FIELDS = ("id", "account_id", "region", "fingerprint")
+_NEW_TARGET_FIELDS = ("account_id", "region")
 
 
 @dataclass(frozen=True, slots=True)
 class Target:
     id: str
+    """Empty for a resource that is to be created. So is the fingerprint."""
     account_id: str
     region: str
     fingerprint: str
@@ -43,7 +45,8 @@ class Template:
 
     def header(self) -> dict[str, Any]:
         """Everything but the spec. None of it may be edited."""
-        target = {name: getattr(self.target, name) for name in _TARGET_FIELDS}
+        names = _NEW_TARGET_FIELDS if self.action == CREATE else _TARGET_FIELDS
+        target = {name: getattr(self.target, name) for name in names}
         return {
             "apiVersion": API_VERSION,
             "kind": self.kind,
@@ -149,12 +152,15 @@ def _field(name: str, value: Any, comments: Sequence[str], *, read_only: bool) -
     return [*_comment("\n".join(comments)), *lines]
 
 
-def _render_spec(spec: Spec, notes: Mapping[str, Sequence[str]]) -> list[str]:
+def _render_spec(
+    spec: Spec, notes: Mapping[str, Sequence[str]], *, creating: bool = False
+) -> list[str]:
     lines = []
     for name, value in spec_data(spec).items():
         info = spec.field_info(name)
         comments = [*(t(info.comment).splitlines() if info else ()), *notes.get(name, ())]
-        lines += _field(name, value, comments, read_only=bool(info and info.read_only))
+        read_only = bool(info and info.read_only) and not creating
+        lines += _field(name, value, comments, read_only=read_only)
     return lines
 
 
@@ -172,7 +178,7 @@ def render_template(
         read_only = name in ("action", "target")
         lines += _field(name, value, (), read_only=read_only)
     lines.append("spec:")
-    lines += [f"  {line}" for line in _render_spec(spec, notes or {})]
+    lines += [f"  {line}" for line in _render_spec(spec, notes or {}, creating=action == CREATE)]
     return replace(template, text="\n".join(lines) + "\n")
 
 
@@ -300,7 +306,8 @@ def check_document(text: str, template: Template) -> tuple[Spec | None, list[Pro
     except ValidationError as exc:
         problems += _spec_problems(exc)
     else:
-        problems += _read_only_problems(spec, template.spec)
+        if template.action != CREATE:
+            problems += _read_only_problems(spec, template.spec)
     return (None if problems else spec), locate(body, problems)
 
 

@@ -99,8 +99,11 @@ class TargetGroupMutator(ElbTagApi[TargetGroupSpec]):
             }
         )
 
-    def resolve(self, current: Resource, new: TargetGroupSpec) -> TargetGroupSpec:
+    def resolve(
+        self, current: Resource | None, new: TargetGroupSpec, graph: ResourceGraph
+    ) -> TargetGroupSpec:
         """Fill in what may be left out: the port of the group, a zone that is known."""
+        assert current is not None  # target groups are not created here
         port = current.raw.get("Port")
         zones = {
             (item["Target"]["Id"], item["Target"].get("Port")): item["Target"].get(

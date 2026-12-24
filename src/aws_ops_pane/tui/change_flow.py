@@ -13,7 +13,7 @@ from aws_ops_pane.core.errors import AppError
 from aws_ops_pane.core.graph import ResourceGraph
 from aws_ops_pane.core.i18n import t
 from aws_ops_pane.core.model import ResourceKey
-from aws_ops_pane.core.mutator import Operation, Spec
+from aws_ops_pane.core.mutator import CREATE, UPDATE, Operation, Spec
 from aws_ops_pane.mutation.document import (
     Problem,
     Template,
@@ -71,12 +71,33 @@ class ChangeFlow:
 
     # ------------------------------------------------------------------ the flow
 
-    async def update(self, key: ResourceKey) -> Outcome | None:
-        """Edit, check, confirm and apply. None if nothing was applied."""
-        while True:
-            template = await self._busy(
-                t("change.reading"), lambda: self._changes.start(key, "update", self._graph)
+    async def run(self, action: str, type_id: str, key: ResourceKey | None) -> Outcome | None:
+        """Edit if the action needs it, check, confirm, apply. None if nothing was applied."""
+        if action == CREATE:
+            near = self._graph.get(key) if key is not None else None
+            return await self._edited(
+                lambda: self._changes.start_create(type_id, near, self._graph)
             )
+        assert key is not None
+
+        def start() -> Template:
+            return self._changes.start(key, action, self._graph)
+
+        return await (self._edited(start) if action == UPDATE else self._unedited(start))
+
+    async def _unedited(self, start: Callable[[], Template]) -> Outcome | None:
+        """There is nothing to write for this action (MUT-15)."""
+        template = await self._busy(t("change.reading"), start)
+        proposal, problems = await self._prepare(template, template.spec, template.text)
+        if proposal is None:
+            raise AppError("\n".join(problem.message for problem in problems))
+        if await self._confirmed(proposal) != "apply":
+            return None
+        return await self._apply(proposal)
+
+    async def _edited(self, start: Callable[[], Template]) -> Outcome | None:
+        while True:
+            template = await self._busy(t("change.reading"), start)
             draft = self._changes.new_draft(template)
             try:
                 outcome = await self._until_applied(template, draft)

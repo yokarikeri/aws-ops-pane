@@ -31,7 +31,7 @@ def group(*targets: dict[str, Any], target_type: str = "instance") -> Resource:
 def change(res: Resource, *targets: dict[str, Any]) -> tuple[tuple[Operation, ...], list[Issue]]:
     old = MUTATOR.to_spec(res, GRAPH)
     new = TargetGroupSpec.model_validate({**old.model_dump(), "targets": list(targets)})
-    new = MUTATOR.resolve(res, new)
+    new = MUTATOR.resolve(res, new, GRAPH)
     plan = MUTATOR.plan("update", res, old, new)
     return plan.operations, list(MUTATOR.validate(old, new, GRAPH))
 

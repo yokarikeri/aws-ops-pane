@@ -182,6 +182,56 @@ def test_partial_failure_stops_and_is_recorded(
     assert git(tmp_path / "audit", "log", "-1", "--format=%s").endswith("[partial]")
 
 
+def new_group(service: ChangeService, vpc: ResourceKey, graph: ResourceGraph) -> Proposal:
+    template = service.start_create("ec2.security-group", None, graph)
+    rule = {"protocol": "tcp", "ports": "443", "source": "10.0.0.0/8"}
+    filled = {"group_name": "web", "description": "Web", "vpc_id": vpc.id, "ingress": [rule]}
+    spec = type(template.spec).model_validate({**template.spec.model_dump(), **filled})
+    return service.prepare(template, spec, template.text, graph)
+
+
+def test_later_calls_get_the_new_id(
+    make: Make, clients: ClientFactory, vpc: ResourceKey, monkeypatch: pytest.MonkeyPatch
+) -> None:  # MUT-02
+    service = make()
+    proposal = new_group(service, vpc, GRAPH)
+    assert [item.precheck for item in proposal.operations] == [
+        Precheck.DRY_RUN_OK,
+        Precheck.SKIPPED,
+    ]
+    assert proposal.confirmation == "web" and proposal.scope == ()
+    ec2 = clients.client("ec2")
+    authorize, calls = ec2.authorize_security_group_ingress, []
+
+    def not_known_yet(**params: Any) -> Any:
+        calls.append(params["GroupId"])
+        if len(calls) == 1:
+            error = {"Error": {"Code": "InvalidGroup.NotFound", "Message": "wait"}}
+            raise ec2.exceptions.ClientError(error, "AuthorizeSecurityGroupIngress")
+        return authorize(**params)
+
+    monkeypatch.setattr(ec2, "authorize_security_group_ingress", not_known_yet)
+    monkeypatch.setattr("aws_ops_pane.mutation.executor._SETTLE_SECONDS", 0)
+    outcome = service.apply(proposal, GRAPH, no_progress)
+    record = outcome.record
+    assert outcome.status is ChangeStatus.SUCCESS and calls == [record.target] * 2
+    assert record.scope == [f"ec2.security-group/{record.target}"]
+    assert record.operations[1].params["GroupId"] == record.target
+    assert outcome.after is not None and len(outcome.after) == 1
+
+
+def test_failed_creation_is_recorded(
+    make: Make, clients: ClientFactory, vpc: ResourceKey, tmp_path: Path
+) -> None:  # MUT-02, AUD-06
+    service = make()
+    proposal = new_group(service, vpc, GRAPH)
+    clients.client("ec2").create_security_group(GroupName="web", Description="x", VpcId=vpc.id)
+    outcome = service.apply(proposal, GRAPH, no_progress)
+    assert outcome.status is ChangeStatus.FAILED and outcome.record.scope == []
+    subject = git(tmp_path / "audit", "log", "-1", "--format=%s")
+    assert subject == "apply(ec2.security-group): create (web) [failed]"
+
+
 def test_recording_can_be_switched_off(
     make: Make, clients: ClientFactory, vpc: ResourceKey, tmp_path: Path
 ) -> None:  # AUD-13
