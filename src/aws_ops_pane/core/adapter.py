@@ -14,6 +14,7 @@ from aws_ops_pane.core.model import Resource
 
 if TYPE_CHECKING:
     from aws_ops_pane.core.graph import ResourceGraph
+    from aws_ops_pane.core.mutator import Mutator
 
 ColumnKind = Literal["text", "number", "bool", "datetime", "state", "ref"]
 Truncate = Literal["end", "middle", "start"]
@@ -136,6 +137,8 @@ class ResourceAdapter(ABC):
     """Parts of ``snapshot`` that change by themselves, such as ``Items[].LastUsed`` (RES-11)."""
     set_like_paths: ClassVar[tuple[str, ...]] = ()
     """Lists in ``snapshot`` whose order means nothing (RES-11)."""
+    mutator: ClassVar[Mutator[Any] | None] = None
+    """How to change resources of this type. None means read-only."""
 
     @abstractmethod
     def fetch(self, ctx: FetchContext) -> Iterable[Resource]:

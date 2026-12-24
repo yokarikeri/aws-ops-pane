@@ -64,7 +64,7 @@ spec:
 - `create` では `target.id` と `fingerprint` を持たない。
 - コメントと項目の説明は i18n カタログから引く ([06-i18n-timezone.md](06-i18n-timezone.md))。
 - 種別ごとの `spec` の確定形は[リソースカタログ §4.1](08-resource-catalog.md) に書く。
-- **YAML のスカラーは、すべて文字列として読む。** 型の変換は Pydantic が行う。YAML の型推論に任せると、`443` が数値、`on` が真偽値、`012345678901` が 8 進数になり、タグの値が書いたとおりにならない。値が無い項目 (`description:`) は空文字列とする。
+- **YAML のスカラーは、すべて文字列として読む。** 型の変換は Pydantic が行う。YAML の型推論に任せると、`443` が数値、`on` が真偽値、`012345678901` が 8 進数になり、タグの値が書いたとおりにならない。値が無い項目 (`description:`) は空文字列、一覧と対応表の項目 (`tags:`) では「1 つも無い」とする。項目そのものを消した場合はエラーにする (全件の削除と取り違えないため)。
 - 状態ハッシュは、`fetch_ids()` で取り直した結果から計算する。一覧の取得結果は使わない (IAM ロールのタグのように、一覧に含まれない項目があるため)。
 
 ### 3.2 ミューテータ
@@ -72,19 +72,15 @@ spec:
 基底クラスと計画の型は `core.mutator` に置く。ミューテータの実体は `resources` にあり、`resources` は `mutation` を import できないためである。`core.mutator` は AWS にも画面にも依存しない。
 
 ```python
-class Mutator(ABC, Generic[SpecT]):
-    spec_model: ClassVar[type[BaseModel]]
+class Mutator[SpecT: Spec](ABC):
+    spec_model: ClassVar[type[Spec]]
     actions: ClassVar[frozenset[str]]  # {"update", "create", "delete", "start", ...}
 
     def to_spec(self, res: Resource, graph: ResourceGraph) -> SpecT: ...
-    def template(self, graph: ResourceGraph) -> SpecT: ...  # create 用
-    def validate(
-        self, action: str, old: SpecT | None, new: SpecT, graph: ResourceGraph
-    ) -> list[Issue]: ...
-    def plan(
-        self, action: str, target: ResourceKey | None, old: SpecT | None, new: SpecT
-    ) -> Plan: ...
-    def scope(self, target: ResourceKey | None, plan: Plan) -> list[ResourceKey]: ...
+    def notes(self, res: Resource) -> Mapping[str, Sequence[str]]: ...  # 項目のコメントに足す行
+    def validate(self, old: SpecT, new: SpecT, graph: ResourceGraph) -> Sequence[Issue]: ...
+    def plan(self, action: str, current: Resource, old: SpecT, new: SpecT) -> Plan: ...
+    def scope(self, current: Resource, plan: Plan) -> Sequence[ResourceKey]: ...
 
 
 @dataclass(frozen=True)
@@ -101,7 +97,10 @@ class Plan:
     operations: tuple[Operation, ...]
 ```
 
-- spec モデルは `extra="forbid"`。読み取り専用の項目はフィールドのメタデータで示し、共通基盤が元の値との一致を検証する。
+- 作成 (Phase 04) で要るもの (テンプレートの初期値、対象の無い計画) は、そのときに足す。
+- `plan()` は元の応答 (`current`) も受け取る。AWS の表記のまま送り返す必要がある変更があるため。
+- spec モデルは `core.mutator.Spec` を継承する (`extra="forbid"`)。項目には `Annotated` で `SpecField` (説明の i18n キー、読み取り専用か) を付ける。
+- 読み取り専用の項目はフィールドのメタデータで示し、共通基盤が元の値との一致を検証する。
 - `plan()` は操作の順序に責任を持つ。接続を切らさない順にする (例: ルールは追加してから削除)。
 - `scope()` は前後のスナップショットを取る対象を返す。対象そのものに加えて、影響を受ける別のリソースがあれば含める。
 - タグの編集は共通部品 (`TagsMutatorMixin`) にし、タグを持つ全種別で使い回す。
@@ -165,19 +164,20 @@ Plan (2 operations)
 ### 3.5 再編集時のエラー表示
 
 ```yaml
-# ==== VALIDATION ERRORS (auto-generated; this block is ignored and removed on save) ====
+# ==== aws-ops-pane: VALIDATION ERRORS (removed automatically) ====
 # [1] line 14: spec.ingress[0].ports: must be all, a port, or a range like 8000-8080
 # [2] spec.tags.Name: [READ-ONLY] value must not be changed
-# ====
+# ==== aws-ops-pane: end ====
 ```
 
 - ブロックはファイルの先頭に置く。次の解析では単なるコメントとして無視され、再生成時に置き換える。
-- 行番号は ruamel.yaml が持つ位置情報から、Pydantic のエラー位置に対応する行を引く。引けない場合は省く。
+- 行番号は、ブロックを含めたファイルの行を指す。ruamel.yaml が持つ位置情報から、Pydantic のエラー位置に対応する行を引く。引けない場合は省く。
 
 ### 3.6 エディタの起動
 
 - コマンドは、設定の `editor.command`、`$VISUAL`、`$EDITOR`、`vi` の順で決め、`shlex.split` で分割する。
-- 編集用ファイルは利用者専用のディレクトリ (0700) に 0600 で作る。名前は `<kind>-<id>.yaml` とし、エディタの構文強調が効くようにする。
+- 編集用ファイルは、下書きのディレクトリ (0700) に 0600 で作り、その場で編集する。異常終了しても内容が失われない。名前は `<日時>-<kind>-<id>.yaml` とし、エディタの構文強調が効くようにする。適用するか、内容を変えずに終えたら消し、中止したら残して場所を表示する (MUT-14)。
+- `code` のように、待たせる引数 (`--wait`) が無いとすぐ終わるエディタは、`doctor` で指摘する。
 - `App.suspend()` の中で起動し、終了を待つ。終了コードが 0 以外なら中止として扱う。
 - 保存せずに終了した場合 (内容がテンプレートと同じ) は「変更なし」で終了する。
 

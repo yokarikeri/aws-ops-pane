@@ -326,5 +326,19 @@
   "audit.locked": "Another instance is making a change with the same record directory ({path}).",
   "audit.after_unavailable": "The state after the change could not be read: {message}",
   "audit.commit_postponed": "The result was not committed; this is retried at the next start: {message}",
-  "audit.wrong_context": "Switch to account {account}, region {region} first."
+  "audit.wrong_context": "Switch to account {account}, region {region} first.",
+  "doctor.editor_wait": "{name} returns before the file is closed. Add {flag} to the command.",
+  "mutation.header": "aws-ops-pane change document\nEdit the \"spec\" section, then save and quit. Do not change the lines marked [READ-ONLY].\nThe spec is the complete desired state: what you remove from a list is deleted.\nEvery value is read as text, so quotes are only needed for YAML's special characters.",
+  "mutation.readonly": "[READ-ONLY]",
+  "mutation.line": "line {line}",
+  "mutation.errors_block": "VALIDATION ERRORS (removed automatically)",
+  "mutation.error.syntax": "invalid YAML: {message}",
+  "mutation.error.mapping": "must be a mapping (key: value)",
+  "mutation.error.list": "must be a list (- item)",
+  "mutation.error.text": "must be a plain text value",
+  "mutation.error.missing": "is required",
+  "mutation.error.unknown_field": "unknown field",
+  "mutation.error.read_only": "[READ-ONLY] must not be changed",
+  "mutation.draft_failed": "Cannot use the file to edit: {message}",
+  "mutation.editor_failed": "Cannot start the editor: {message}"
 }

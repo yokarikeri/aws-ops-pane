@@ -9,7 +9,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from aws_ops_pane.aws.context import list_profiles
-from aws_ops_pane.config.editor import editor_command
+from aws_ops_pane.config.editor import editor_command, missing_wait_flag
 from aws_ops_pane.config.settings import Settings, load_settings
 from aws_ops_pane.core.errors import AppError, ConfigError
 from aws_ops_pane.core.i18n import t
@@ -60,6 +60,9 @@ def _editor(settings: Settings, environ: Mapping[str, str], which: Which) -> Fin
     path = which(command[0])
     if path is None:
         return Finding(Level.PROBLEM, subject, t("doctor.not_found", name=command[0]))
+    flag = missing_wait_flag(command)
+    if flag is not None:
+        return Finding(Level.PROBLEM, subject, t("doctor.editor_wait", name=command[0], flag=flag))
     return Finding(Level.OK, subject, " ".join([path, *command[1:]]))
 
 

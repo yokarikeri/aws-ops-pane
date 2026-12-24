@@ -326,5 +326,19 @@
   "audit.locked": "同じ記録先 ({path}) で、別のインスタンスが変更中です。",
   "audit.after_unavailable": "適用後の状態を取得できませんでした: {message}",
   "audit.commit_postponed": "結果をコミットできませんでした。次回の起動時に再試行します: {message}",
-  "audit.wrong_context": "先にアカウント {account}、リージョン {region} に切り替えてください。"
+  "audit.wrong_context": "先にアカウント {account}、リージョン {region} に切り替えてください。",
+  "doctor.editor_wait": "{name} はファイルを閉じる前に終了します。コマンドに {flag} を付けてください。",
+  "mutation.header": "aws-ops-pane 変更ドキュメント\n\"spec\" を編集し、保存して終了してください。[READ-ONLY] の行は変更できません。\nspec は「あるべき状態のすべて」です。一覧から消したものは削除されます。\n値はすべて文字列として読むので、引用符が要るのは YAML の特殊文字を使うときだけです。",
+  "mutation.readonly": "[READ-ONLY]",
+  "mutation.line": "{line} 行目",
+  "mutation.errors_block": "検証エラー (自動で削除されます)",
+  "mutation.error.syntax": "YAML の構文エラー: {message}",
+  "mutation.error.mapping": "「キー: 値」の形にしてください",
+  "mutation.error.list": "「- 項目」の一覧にしてください",
+  "mutation.error.text": "単純な文字列にしてください",
+  "mutation.error.missing": "必須です",
+  "mutation.error.unknown_field": "知らない項目です",
+  "mutation.error.read_only": "[READ-ONLY] 変更できません",
+  "mutation.draft_failed": "編集用のファイルを扱えません: {message}",
+  "mutation.editor_failed": "エディタを起動できません: {message}"
 }
