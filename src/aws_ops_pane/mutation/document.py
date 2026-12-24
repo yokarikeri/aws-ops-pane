@@ -122,7 +122,14 @@ def dump_yaml(data: Mapping[str, Any]) -> str:
 
 
 def spec_data(spec: Spec) -> dict[str, Any]:
-    return spec.model_dump(mode="json", exclude_none=True)
+    """What cannot be edited comes first."""
+    data = spec.model_dump(mode="json", exclude_none=True)
+
+    def editable(name: str) -> bool:
+        info = spec.field_info(name)
+        return info is None or not info.read_only
+
+    return {name: data[name] for name in sorted(data, key=editable)}
 
 
 # --------------------------------------------------------------------------- rendering

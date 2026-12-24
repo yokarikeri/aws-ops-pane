@@ -24,7 +24,7 @@ from aws_ops_pane.resources.elbv2.common import (
     for_each,
     paginate,
 )
-from aws_ops_pane.resources.elbv2.tagging import ElbTagsMutator
+from aws_ops_pane.resources.elbv2.targets import TargetGroupMutator, registered_targets, state_of
 
 _ENI = "ec2.network-interface"
 _TARGET_TYPES = {"instance": "ec2.instance", "alb": LOAD_BALANCER}
@@ -34,18 +34,9 @@ def _targets(res: Resource) -> list[dict[str, Any]]:
     return res.raw.get("TargetHealthDescriptions") or []
 
 
-def _state(target: dict[str, Any]) -> str:
-    return str((target.get("TargetHealth") or {}).get("State", "?"))
-
-
-def registered_targets(res: Resource) -> list[dict[str, Any]]:
-    """Targets being deregistered are still listed for a while; they do not count."""
-    return [target for target in _targets(res) if _state(target) != "draining"]
-
-
 def _health(res: Resource, _graph: ResourceGraph) -> str:
     """``healthy / total``."""
-    states = [_state(target) for target in _targets(res)]
+    states = [state_of(target) for target in _targets(res)]
     return f"{states.count('healthy')} / {len(states)}"
 
 
@@ -89,7 +80,7 @@ class TargetGroupAdapter(ResourceAdapter):
     service = "elbv2"
     title = "view.elbv2.target-group"
     category = "nav.load_balancing"
-    mutator = ElbTagsMutator()
+    mutator = TargetGroupMutator()
     columns = (
         name_column(),
         ColumnDef("protocol", "col.protocol", "Protocol", priority=60, max_width=8),
@@ -164,7 +155,7 @@ class TargetGroupAdapter(ResourceAdapter):
                 label(str(item["Target"]["Id"])),
                 str(item["Target"].get("Port") or ""),
                 str(item["Target"].get("AvailabilityZone") or ""),
-                _state(item),
+                state_of(item),
                 str(
                     item["TargetHealth"].get("Description")
                     or item["TargetHealth"].get("Reason")

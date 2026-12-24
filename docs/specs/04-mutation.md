@@ -78,8 +78,10 @@ class Mutator[SpecT: Spec](ABC):
 
     def to_spec(self, res: Resource, graph: ResourceGraph) -> SpecT: ...
     def notes(self, res: Resource) -> Mapping[str, Sequence[str]]: ...  # 項目のコメントに足す行
+    def resolve(self, current: Resource, new: SpecT) -> SpecT: ...  # 省略と表記の揺れを補う
     def validate(self, old: SpecT, new: SpecT, graph: ResourceGraph) -> Sequence[Issue]: ...
     def plan(self, action: str, current: Resource, old: SpecT, new: SpecT) -> Plan: ...
+    def reached(self, desired: SpecT, actual: SpecT) -> bool: ...  # 変更が読み取りに現れたか
     def scope(self, current: Resource, plan: Plan) -> Sequence[ResourceKey]: ...
 
 
@@ -123,7 +125,7 @@ class Plan:
 **ゲート 2 (計画と事前検証)**
 
 1. 対象を `fetch_ids()` で再取得し、状態ハッシュを `target.fingerprint` と比べる。違えば止める (MUT-06)。
-2. `validate()` を呼ぶ。`Issue` に `error` があれば止める。`warning` はプレビューに表示する。
+2. `resolve()` で省略された値を補い、`validate()` を呼ぶ。`Issue` に `error` があれば止める。`warning` はプレビューに表示する。
 3. `plan()` を呼ぶ。操作が 0 件なら「変更なし」で終了する。
 4. 各操作のパラメータを botocore のサービスモデルでローカル検証する (`botocore.validate.validate_parameters`)。
 5. DryRun に対応する操作は `DryRun=True` で呼ぶ。エラーコード `DryRunOperation` は成功、それ以外は失敗として扱う。
@@ -148,6 +150,7 @@ DryRun に対応するかは、サービスモデルの入力に `DryRun` があ
 **ゲート 3 (最終確認)**
 
 - プロファイル、アカウント ID、リージョン、対象、操作数を表示する。
+- `destructive` は、記録から元に戻せない操作 (リソースの削除など) に付ける。タグ、ルール、ターゲットの取り外しは、やり直せるので付けない。
 - 通常は確認の選択のみ。`destructive` な操作を含む場合と保護プロファイルでは、対象の ID (作成では名前) の入力が一致したときだけ進める。ID が ARN の種別では、代わりに名前を、名前が無ければ ARN の最後の部分を入力する。
 
 ### 3.4 差分の表示
@@ -192,7 +195,7 @@ Plan (2 operations)
 - `ClientFactory` からクライアントを得て、`botocore.xform_name(api)` で得たメソッドを `params` で呼ぶ。
 - 1 操作ごとに結果 (成功、エラーコード、メッセージ、リクエスト ID) を記録する。
 - 応答が無いまま切れた操作 (読み取りタイムアウトなど) は、効いたかどうか分からないので `unknown` と記録し、失敗と同じく止める。
-- AWS の読み取りは結果整合なので、全成功のときは、対象が変更後の spec と一致するまで最大約 5 秒待ってから適用後の状態を記録する。
+- AWS の読み取りは結果整合なので、全成功のときは、対象に変更が現れる (`reached()`) まで最大約 5 秒待ってから適用後の状態を記録する。
 - 失敗したら残りを実行しない。結果は、全成功なら `success`、1 つも成功していなければ `failed`、途中まで成功していれば `partial`。
 - 自動のロールバックはしない。途中で止まった状態を記録と画面で明示し、利用者が現状から再編集できるようにする。
 - 完了後、`scope()` のキーを再取得してグラフに反映する ([RES-10](02-resource-graph.md))。

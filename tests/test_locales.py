@@ -37,6 +37,7 @@ DYNAMIC_PREFIXES = (
     "org.",
     "change.status.",
     "change.result.",
+    "mutation.sg.",
 )
 
 

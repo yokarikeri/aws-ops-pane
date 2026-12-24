@@ -166,6 +166,6 @@ class Executor:
                 res = self._gate.fetch([key]).get(key)
             except AppError:
                 return  # completing the record reports it
-            if res is None or mutator.to_spec(res, graph) == proposal.desired:
+            if res is None or mutator.reached(proposal.desired, mutator.to_spec(res, graph)):
                 return
         log.info("%s does not show the change yet", key)

@@ -15,3 +15,16 @@
 - **原因**: `git commit` はフックに `GIT_AUTHOR_NAME` や `GIT_INDEX_FILE` を渡す。フックが実行したテストの中の `git` が、それを引き継いだ。
 - **対応**: 共通の fixture で `GIT_*` をすべて消す。本体は、対象のリポジトリを変える変数 (`GIT_DIR` など) を渡さない。
 - **反映先**: `tests/conftest.py`、[05-audit §3.4](../../docs/specs/05-audit.md)
+
+## 2026-12-24 DryRun は、参照先が存在するかを確かめない
+
+- **事象**: 検証用アカウントで、存在しないセキュリティグループを送信元にしたルールの追加が、DryRun では成功し、適用時に `InvalidGroup.NotFound` で失敗した。
+- **原因**: DryRun が確かめるのは主に権限で、内容の検証は一部だけ。
+- **対応**: 参照先が読み込み済みのグラフに無ければ、`validate()` で警告する。画面にも、DryRun の成功は権限の確認であると書く。
+- **反映先**: `resources/ec2/rules.py`、[08-resource-catalog §4.1](../../docs/specs/08-resource-catalog.md)
+
+## 2026-12-24 AWS は、書かなかった値を補うことがある
+
+- **事象**: IP アドレスのターゲットを登録すると、次の読み取りで AZ が入っていた。書いた内容との単純な比較では、いつまでも一致しない。moto では起きない。
+- **対応**: 「変更が読み取りに現れたか」の判定を `Mutator.reached()` に分け、種別ごとに決められるようにした。
+- **反映先**: `core/mutator.py`、`resources/elbv2/targets.py`

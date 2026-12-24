@@ -98,6 +98,10 @@ class Mutator[S: Spec](ABC):
         """More comment lines for a field: what is there but cannot be edited."""
         return {}
 
+    def resolve(self, current: Resource, new: S) -> S:
+        """Fill in what the user may leave out and unify different spellings."""
+        return new
+
     def validate(self, old: S, new: S, graph: ResourceGraph) -> Sequence[Issue]:
         """Checks that need more than the document itself."""
         return ()
@@ -105,6 +109,10 @@ class Mutator[S: Spec](ABC):
     @abstractmethod
     def plan(self, action: str, current: Resource, old: S, new: S) -> Plan:
         """The calls that turn ``old`` into ``new``, in an order that is safe to stop in."""
+
+    def reached(self, desired: S, actual: S) -> bool:
+        """Whether a read shows the change. AWS may have filled something in."""
+        return actual == desired
 
     def scope(self, current: Resource, plan: Plan) -> Sequence[ResourceKey]:
         """The resources to record before and after."""

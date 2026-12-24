@@ -11,6 +11,7 @@ from typing import Any
 from botocore import xform_name
 from botocore.exceptions import ParamValidationError
 from botocore.validate import validate_parameters
+from pydantic import ValidationError
 
 from aws_ops_pane.aws.clients import ClientFactory
 from aws_ops_pane.aws.context import AwsContext
@@ -132,7 +133,7 @@ class Gate:
         target = Target(
             key.id, self._context.account_id, self._context.region, fingerprint(adapter, current)
         )
-        spec = mutator.to_spec(current, graph)
+        spec = _to_spec(mutator, current, graph)
         return render_template(key.type_id, action, target, spec, mutator.notes(current))
 
     def current(self, template: Template) -> Resource:
@@ -152,7 +153,11 @@ class Gate:
         """Raises ``StaleError`` or ``InvalidChangeError``. No operations means no change."""
         _, mutator = adapter_and_mutator(self._registry, template.kind, template.action)
         current = self.current(template)
-        old = mutator.to_spec(current, graph)
+        old = _to_spec(mutator, current, graph)
+        try:
+            desired = mutator.resolve(current, desired)
+        except ValueError as exc:
+            raise InvalidChangeError([Problem(str(exc), ("spec",))]) from exc
         issues = mutator.validate(old, desired, graph)
         errors = [issue for issue in issues if issue.severity == "error"]
         if errors:
@@ -227,6 +232,14 @@ class Gate:
             str(result["EvalActionName"]): _decision(result)
             for result in response.get("EvaluationResults", [])
         }
+
+
+def _to_spec(mutator: Mutator[Any], res: Resource, graph: ResourceGraph) -> Spec:
+    try:
+        spec: Spec = mutator.to_spec(res, graph)
+    except ValidationError as exc:  # AWS holds something that our rules do not allow
+        raise AppError(t("mutation.not_representable", id=res.key.id, message=str(exc))) from exc
+    return spec
 
 
 def _decision(result: Mapping[str, Any]) -> Precheck:
