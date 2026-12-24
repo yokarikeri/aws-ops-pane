@@ -6,6 +6,7 @@ from typing import Any
 
 import boto3
 import pytest
+from botocore.client import BaseClient
 
 from aws_ops_pane.aws.clients import ClientFactory
 from aws_ops_pane.aws.fetcher import fetch_current
@@ -54,6 +55,25 @@ def test_every_type_can_be_fetched_by_id() -> None:
         assert found[chosen.key].arn == chosen.arn
         if adapter.type_id != "iam.role":  # GetRole returns more than ListRoles
             assert fingerprint(adapter, found[chosen.key]) == fingerprint(adapter, chosen)
+
+
+@pytest.mark.usefixtures("stack")
+def test_reading_calls_no_api_that_returns_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """AUD-12: reads go through Describe*, List* and the few Get* named here."""
+    called: set[str] = set()
+    original = BaseClient._make_api_call  # type: ignore[attr-defined]
+
+    def record(self: Any, name: str, params: dict[str, Any]) -> Any:
+        called.add(name)
+        return original(self, name, params)
+
+    monkeypatch.setattr(BaseClient, "_make_api_call", record)
+    graph = load()
+    current(*(graph.resources(adapter.type_id)[0].key for adapter in registry.all()))
+    assert {"DescribeInstances", "GetRole"} <= called
+    # DescribeInstanceAttribute can return the user data.
+    allowed = {name for name in called if name.startswith(("Describe", "List"))} | {"GetRole"}
+    assert called <= allowed - {"DescribeInstanceAttribute"}
 
 
 def _shuffled(value: Any, path: str, chooser: random.Random, declared: frozenset[str]) -> Any:

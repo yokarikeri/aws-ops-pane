@@ -326,3 +326,17 @@ def test_record_round_trip() -> None:  # AUD-04
 def test_change_ids_are_utc_and_unique() -> None:
     assert new_change_id(STARTED).startswith("20261116T021500Z-")
     assert len({new_change_id(STARTED) for _ in range(20)}) > 1
+
+
+def test_nothing_is_sent_to_a_remote(base: Path, cloud: Cloud) -> None:  # AUD-11
+    remote, audit = base / "remote.git", base / "audit"
+    git(base, "init", "--quiet", "--bare", str(remote))
+    git(base, "init", "--quiet", "--initial-branch=main", str(audit))
+    git(audit, "remote", "add", "origin", str(remote))
+    git(audit, "config", "branch.main.remote", "origin")
+    git(audit, "config", "branch.main.merge", "refs/heads/main")
+    git(audit, "config", "push.default", "current")
+    active = recorder(audit, cloud).begin(change(), "spec: {}\n")
+    finish(active, OperationResult.SUCCESS)
+    active.complete()
+    assert git(audit, "log", "--format=%s") and git(remote, "for-each-ref") == ""

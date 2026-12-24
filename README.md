@@ -2,7 +2,7 @@
 
 TUI 版の簡易 AWS マネジメントコンソール。ペイン表示で日々の運用 (Ops) を完結させることを狙う。
 
-> **状態: Phase 01 (基盤と閲覧 MVP) を実装済み。** VPC・サブネット・ルートテーブルを閲覧できる。変更と記録の機能はまだ無い。進み具合は [tasks/README.md](tasks/README.md)。
+> **状態: 閲覧と、タグ・セキュリティグループのルール・ターゲットの登録の変更ができる。** 新規作成、削除、起動・停止、記録からの再実行はまだ無い (Phase 04)。進み具合は [tasks/README.md](tasks/README.md)。
 
 ## 何をするツールか
 
@@ -40,7 +40,7 @@ mise run run -- --profile <name> --region ap-northeast-1
 
 タスク一覧は `mise tasks`、定義は [mise.toml](mise.toml)。
 
-## 使い方 (Phase 01 時点)
+## 使い方
 
 | キー | 動作 |
 | --- | --- |
@@ -49,9 +49,22 @@ mise run run -- --profile <name> --region ap-northeast-1
 | `/` | 絞り込み (空白区切りは AND)。`Enter` で一覧へ戻り、`Esc` で解除 |
 | `Enter` | 詳細 (概要 / 関連 / JSON。`1` `2` `3` で切り替え) |
 | `r` | 関連リソースへジャンプ。`Esc` で元の位置へ戻る |
+| `y` | コピー (表、行、ID、ARN、JSON) |
+| `s` / `c` / `b` | 並べ替え / 列の選択 / サイドバーの開閉 |
+| `e` | 編集 (下記) |
+| `Ctrl+P` | コマンドパレット |
 | `Ctrl+R` | 再取得 |
 | `p` | プロファイルとリージョンの切り替え |
 | `?` / `q` | ヘルプ / 終了 |
+
+### 変更する
+
+1. 一覧か詳細で `e` を押すと、現在の状態が YAML でエディタ (`$VISUAL`、`$EDITOR`、`vi` の順) に開く。VS Code は `EDITOR="code --wait"` とする。
+2. 保存して閉じると、内容を検証し、差分と実行する API を表示する。誤りがあれば、その位置を示して再編集できる。
+3. `a` で最終確認に進む。`profile_rules` で `protected = true` にしたプロファイルでは、対象の ID の入力が要る。
+4. 適用の前後の状態が、記録用の Git リポジトリ (既定は `~/.local/share/aws-ops-pane/audit`、`--audit-dir` で変更) に 1 回ずつコミットされる。push はしない。
+
+閲覧だけにするときは `--read-only` を付ける。
 
 SSO のセッションが切れていると、`aws sso login` を実行するかを尋ねる。設定ファイルの例は [docs/examples/config.toml](docs/examples/config.toml)、ログは `~/.local/state/aws-ops-pane/log/` に出る。
 

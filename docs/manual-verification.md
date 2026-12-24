@@ -66,7 +66,7 @@ scripts/verify-env/create-member-account.sh
 注意:
 
 - **AWS Control Tower を使っている場合**、この方法で作ったアカウントは Control Tower に登録されない。統制の対象にしたいなら、Account Factory から作ること。スクリプトはランディングゾーンを検出すると、その旨を表示する。
-- アカウントは簡単には消せない。閉じる操作をしても、完了まで 90 日かかる (§8)。
+- アカウントは簡単には消せない。閉じる操作をしても、完了まで 90 日かかる (§9)。
 
 ## 3. プロファイルを足す
 
@@ -209,9 +209,42 @@ scripts/verify-env/compute-down.sh   # 削除 (数分)
 | ALB | HTTP:80 に既定ルールとルール 3 つ (重み付き転送、リダイレクト、固定応答) | ALB Routing で経路と健全性が 1 行で分かる |
 | NLB | ALB をターゲットにする TCP:80 | ルールは出ない。ターゲットから ALB へたどれる |
 
-## 8. 片付ける
+## 8. 変更を確認する (課金なし)
 
-§7 のリソースがあれば、先に `compute-down.sh` で消す。
+Phase 03 の手順 ([tasks/phase-03/plan.md](../tasks/phase-03/plan.md)) を、課金のかからないリソースで行う。§4 のネットワークが必要。インスタンスのタグの代わりに VPC のタグを使う (同じ処理を通る)。
+
+```sh
+export AWS_PROFILE=aop-verify AWS_REGION=ap-northeast-1
+aws sts get-caller-identity --query Account   # メンバーアカウントであること
+vpc=$(aws ec2 describe-vpcs --filters Name=tag:Name,Values=aop-verify-main --query 'Vpcs[0].VpcId' --output text)
+aws ec2 create-security-group --group-name aop-verify-edit --description 'For editing' --vpc-id "$vpc"
+aws elbv2 create-target-group --name aop-verify-edit --protocol HTTP --port 80 --target-type ip --vpc-id "$vpc"
+```
+
+記録先は `--audit-dir /tmp/aop-audit` のように、普段と分けるとよい。
+
+| 手順 | 操作 | 期待する結果 |
+| --- | --- | --- |
+| 1 | VPC `aop-verify-isolated` で `e`。`tags` に 1 つ足し、`a` → `y` | `DRY-RUN OK` が出て、適用後に一覧へ反映される |
+| 2 | 記録先で `git log --stat`、`git show` | `pre` と `apply` の 2 コミット。`apply` の `state/` の差分はタグだけ |
+| 3 | セキュリティグループ `aop-verify-edit` の `ingress` に、`{protocol: tcp, ports: 443, source: 10.80.0.0/16}` にあたるルールを足す。もう一度開いて消す | プレビューの差分と結果が一致する |
+| 4 | 3 の編集中に、マネジメントコンソールで同じグループにルールを足してから保存する | 適用されず、状態が変わったと出る |
+| 5 | `ports: abc` と書いて保存する | 行と理由が出る。再編集すると、冒頭にエラーのコメントがあり、編集内容は残っている |
+| 6 | ターゲットグループ `aop-verify-edit` の `targets` に `id: 10.80.0.10` を足し、次に消す | `POLICY OK` か `PARAMS OK` と出て、登録・解除される |
+| 7 | 設定の `profile_rules` で `protected = true` にして 1 を行う | ID を入力するまで適用できない |
+| 8 | `--read-only` で起動して `e` | 編集できず、理由が出る |
+| 9 | `EDITOR="code --wait"` で 1 を行う | VS Code でタブを閉じるまで待ち、閉じると検証へ進む |
+
+終わったら、足したタグを消し、次を実行する。
+
+```sh
+aws elbv2 delete-target-group --target-group-arn "$(aws elbv2 describe-target-groups --names aop-verify-edit --query 'TargetGroups[0].TargetGroupArn' --output text)"
+aws ec2 delete-security-group --group-id "$(aws ec2 describe-security-groups --filters Name=group-name,Values=aop-verify-edit --query 'SecurityGroups[0].GroupId' --output text)"
+```
+
+## 9. 片付ける
+
+§7 と §8 のリソースがあれば、先に消す (残っていると VPC を削除できない)。
 
 ```sh
 scripts/verify-env/down.sh
@@ -231,7 +264,7 @@ aws organizations close-account --account-id <メンバーアカウント ID> --
 
 `~/.aws/config` に足したプロファイルも、不要なら消す。
 
-## 9. スクリプトについて
+## 10. スクリプトについて
 
 | スクリプト | 実行するアカウント | 内容 |
 | --- | --- | --- |
