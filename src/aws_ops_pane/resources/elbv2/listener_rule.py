@@ -26,7 +26,7 @@ from aws_ops_pane.resources.elbv2.common import (
     paginate,
     tagged,
 )
-from aws_ops_pane.resources.elbv2.tagging import ElbTagsMutator
+from aws_ops_pane.resources.elbv2.rules import ListenerRuleMutator
 
 _CONDITION_CONFIGS = (
     "HostHeader",
@@ -89,7 +89,7 @@ class ListenerRuleAdapter(ResourceAdapter):
     service = "elbv2"
     title = "view.elbv2.listener-rule"
     category = "nav.load_balancing"
-    mutator = ElbTagsMutator()
+    mutator = ListenerRuleMutator()
     depends_on = (LOAD_BALANCER, LISTENER)
     columns = (
         ColumnDef(

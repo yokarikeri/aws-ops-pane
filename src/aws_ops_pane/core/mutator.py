@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, get_origin
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, get_args, get_origin
 
 import jmespath
 from pydantic import BaseModel, ConfigDict, model_validator
@@ -48,16 +48,15 @@ class Spec(BaseModel):
         """``tags:`` with nothing below it is an empty mapping, not an empty text."""
         if not isinstance(data, dict):
             return data
-        containers = {
-            name
-            for name, info in cls.model_fields.items()
-            if get_origin(info.annotation) in (dict, list, tuple)
-        }
-        empty: dict[str, Any] = {
-            name: {} if get_origin(cls.model_fields[name].annotation) is dict else []
-            for name in containers
-            if data.get(name) == ""
-        }
+        empty: dict[str, Any] = {}
+        for name, info in cls.model_fields.items():
+            # The first member of ``tuple[X, ...] | None`` decides.
+            kinds = [get_origin(kind) for kind in (info.annotation, *get_args(info.annotation)[:1])]
+            if data.get(name) == "":
+                if dict in kinds[:1]:
+                    empty[name] = {}
+                elif list in kinds or tuple in kinds:
+                    empty[name] = []
         return {**data, **empty}
 
     @classmethod

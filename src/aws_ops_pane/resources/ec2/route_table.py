@@ -1,7 +1,5 @@
 """ec2.route-table (docs/specs/08-resource-catalog.md §3.1)."""
 
-from typing import Any
-
 from aws_ops_pane.core.adapter import (
     ColumnDef,
     RelationDef,
@@ -15,28 +13,12 @@ from aws_ops_pane.core.graph import ResourceGraph
 from aws_ops_pane.core.model import Resource
 from aws_ops_pane.core.registry import register
 from aws_ops_pane.resources.ec2.common import Ec2Adapter
-
-_DESTINATION_FIELDS = (
-    "DestinationCidrBlock",
-    "DestinationIpv6CidrBlock",
-    "DestinationPrefixListId",
+from aws_ops_pane.resources.ec2.routes import (
+    DESTINATION_FIELDS,
+    TARGET_FIELDS,
+    RouteTableMutator,
+    first,
 )
-_TARGET_FIELDS = (
-    "GatewayId",
-    "NatGatewayId",
-    "TransitGatewayId",
-    "VpcPeeringConnectionId",
-    "NetworkInterfaceId",
-    "InstanceId",
-    "EgressOnlyInternetGatewayId",
-    "LocalGatewayId",
-    "CarrierGatewayId",
-    "CoreNetworkArn",
-)
-
-
-def _first(route: dict[str, Any], fields: tuple[str, ...]) -> str:
-    return next((str(route[field]) for field in fields if route.get(field)), "?")
 
 
 def _is_main(res: Resource, _graph: ResourceGraph) -> bool:
@@ -46,7 +28,7 @@ def _is_main(res: Resource, _graph: ResourceGraph) -> bool:
 def _routes(res: Resource, _graph: ResourceGraph) -> list[str]:
     """One line per route: ``destination -> target (state)``."""
     return [
-        f"{_first(route, _DESTINATION_FIELDS)} -> {_first(route, _TARGET_FIELDS)}"
+        f"{first(route, DESTINATION_FIELDS)} -> {first(route, TARGET_FIELDS)}"
         f" ({route.get('State', '?')})"
         for route in res.raw.get("Routes") or []
     ]
@@ -59,6 +41,7 @@ class RouteTableAdapter(Ec2Adapter):
     result_key = "RouteTables"
     id_field = "RouteTableId"
     id_filter = "route-table-id"
+    mutator = RouteTableMutator()
     set_like_paths = ("Associations", "PropagatingVgws", "Routes")
     title = "view.ec2.route-table"
     category = "nav.network"

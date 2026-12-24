@@ -40,6 +40,7 @@ DYNAMIC_PREFIXES = (
     "mutation.sg.",
     "mutation.instance.",
     "action.on.",
+    "spec.elbv2.listener-rule.",
 )
 
 

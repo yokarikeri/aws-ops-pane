@@ -13,6 +13,7 @@ from aws_ops_pane.core.adapter import (
     tags_column,
 )
 from aws_ops_pane.core.registry import register
+from aws_ops_pane.resources.ec2.association import ElasticIpMutator
 from aws_ops_pane.resources.ec2.common import Ec2Adapter
 
 
@@ -23,6 +24,7 @@ class ElasticIpAdapter(Ec2Adapter):
     result_key = "Addresses"
     id_field = "AllocationId"
     id_filter = "allocation-id"
+    mutator = ElasticIpMutator()
     title = "view.ec2.elastic-ip"
     category = "nav.network"
     columns = (

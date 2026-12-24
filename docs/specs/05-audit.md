@@ -152,7 +152,7 @@ Operations: 2 (ec2:AuthorizeSecurityGroupIngress, ec2:CreateTags)
 - 遅延取得する詳細のうち、変更の対象になるもの (例: ターゲットグループの登録ターゲット) は、ミューテータの `scope()` と対応するアダプタの `fetch_ids()` が含める。
 - 作成では `before/` が空、削除では `after/` が空になる。
 
-### 3.9 作成と削除の記録
+### 3.8 作成と削除の記録
 
 - 作成では、適用前の時点で対象が無い。`change.yaml` の `target` は空、`scope` は 0 件で始め、`before/` は作らない。リソースができた時点で ID を書き足すので、途中で止まっても何を作ったかが残る。
 - 削除では `after/` に対象が無く、`state/` のファイルも消える。最後の状態は `before/` と履歴に残る。

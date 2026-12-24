@@ -266,6 +266,52 @@ egress:
 - 停止では、Auto Scaling グループに属する場合と、起動のたびに変わるパブリック IP アドレスを持つ場合に警告する。
 - 状態が移り始めた時点 (`stopping`、`pending`) で適用済みとみなす。
 
+#### ルート (`routes`)
+
+```yaml
+routes:
+  - destination: 0.0.0.0/0      # CIDR | pl-…
+    target: nat-0123456789abcdef0
+```
+
+- 宛先が同じなら同じルートとみなす。ターゲットだけの変更は `ReplaceRoute` で行い、途切れさせない。順序は、追加、置換、削除。
+- 編集できるのは、利用者が作ったルートだけ。`local`、伝播されたルート、ゲートウェイ型 VPC エンドポイントのルートはコメントで見せる。ターゲットが無くなったルート (blackhole) もコメントで知らせる。
+- ターゲットの種類は ID の接頭辞で決める。インスタンス ID は、プライマリの ENI に置き換える (AWS の応答に合わせるため)。
+- CIDR のホスト部が 0 でなければエラーにする。読み込んだ中に無い ENI は警告する。
+
+#### Elastic IP の関連付け
+
+```yaml
+associated_with: eni-0123456789abcdef0   # eni-… | i-… | "" (解除)
+private_ip: 10.0.0.5                     # 空なら ENI のプライマリアドレス
+```
+
+- アクションではなく更新として扱う。「どこに付いているべきか」を書く形なら、記録から再実行できるため (2026-12-24)。
+- 付け替えは `AllowReassociation` を付けた 1 回の `AssociateAddress` で行う。付け替え先に別の Elastic IP が付いていれば警告する。
+- 前後のスナップショットに、関係する ENI とインスタンスを含める。
+
+#### リスナールール
+
+```yaml
+priority: 10
+conditions:
+  - field: path-pattern   # host-header | path-pattern | http-request-method | source-ip | query-string | http-header
+    values:
+      - /api/*
+action:
+  type: forward           # forward | redirect | fixed-response
+  target_groups:
+    - arn: web-tg         # ARN か名前
+      weight: 1
+  stickiness: 3600        # 省略可
+```
+
+- 認証のアクション、正規表現の条件、変換 (Transforms) など、この形で書けないものを含むルールは、条件とアクションを編集の対象にしない。優先度とタグだけを編集でき、その旨をコメントで示す。書き戻した結果が元の応答と一致するかで判定する。
+- デフォルトルールは、タグだけを編集できる。削除もできない。
+- ELB には DryRun が無いので、値の数や形式などの制約はできるだけローカルで検証する。同じリスナーで優先度が重なればエラーにする。
+- リダイレクトで省略した項目は、元の値を引き継ぐ (`#{host}` など)。何も変えないリダイレクトはエラーにする。
+- 作成では、選んでいるルールのリスナー、最後の優先度 + 10、選んでいるルールのアクションを初期値にする。条件は必ず書いてもらう。
+
 #### ターゲット (`targets`)
 
 ```yaml
