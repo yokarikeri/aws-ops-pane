@@ -8,7 +8,9 @@ from typing import Any, ClassVar
 
 from aws_ops_pane.core.adapter import FetchContext, ResourceAdapter
 from aws_ops_pane.core.model import Resource, ResourceKey
+from aws_ops_pane.core.mutator import Mutator
 from aws_ops_pane.core.timefmt import now_utc
+from aws_ops_pane.resources.ec2.tagging import Ec2TagsMutator
 
 _FILTER_LIMIT = 200
 """Values that one EC2 filter accepts."""
@@ -68,6 +70,7 @@ class Ec2Adapter(ResourceAdapter, ABC):
     id_filter: ClassVar[str]
     """Name of the filter on the id. Unlike the id parameters, it skips missing resources."""
     tags_field: ClassVar[str] = "Tags"
+    mutator: ClassVar[Mutator[Any] | None] = Ec2TagsMutator()
 
     def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
         return self.describe(ctx)

@@ -33,9 +33,9 @@
 
 ## 着手前に決めること
 
-- `iam:SimulatePrincipalPolicy` による権限の事前確認を採用するか。机上で決まらなければ P3-12 で試してから決める
+なし (すべて決定済み)
 
-決定済み: `spec` の形 ([リソースカタログ §4.1](../../docs/specs/08-resource-catalog.md)、P3-01)、記録先の既定の場所、変更の優先度 (タグ → セキュリティグループのルール → ターゲットの登録・解除)。
+決定済み: `iam:SimulatePrincipalPolicy` による権限の事前確認は採用 ([04-mutation §5](../../docs/specs/04-mutation.md)、P3-12)、`spec` の形 ([リソースカタログ §4.1](../../docs/specs/08-resource-catalog.md)、P3-01)、記録先の既定の場所、変更の優先度 (タグ → セキュリティグループのルール → ターゲットの登録・解除)。
 
 ## 成果物
 

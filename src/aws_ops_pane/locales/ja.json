@@ -340,5 +340,20 @@
   "mutation.error.unknown_field": "知らない項目です",
   "mutation.error.read_only": "[READ-ONLY] 変更できません",
   "mutation.draft_failed": "編集用のファイルを扱えません: {message}",
-  "mutation.editor_failed": "エディタを起動できません: {message}"
+  "mutation.editor_failed": "エディタを起動できません: {message}",
+  "mutation.unsupported": "{type} の編集には対応していません。",
+  "mutation.read_only_context": "読み取り専用のため、変更できません。",
+  "mutation.gone": "{id} はもう存在しません。",
+  "mutation.stale": "{id} が編集中に別の手段で変更されました。まだ何も適用していません。",
+  "mutation.dry_run_ignored": "API が DryRun に従いませんでした。",
+  "mutation.current": "変更前",
+  "mutation.desired": "変更後",
+  "mutation.tags.set": "タグを設定: {tags}",
+  "mutation.tags.remove": "タグを削除: {tags}",
+  "mutation.tags.managed": "{key}: aws: で始まるタグは AWS が管理するため、設定できません",
+  "mutation.tags.key_length": "{key}: キーは 1 - {max} 文字にしてください",
+  "mutation.tags.value_length": "{key}: 値は {max} 文字以内にしてください",
+  "mutation.tags.count": "タグは {max} 個までです",
+  "spec.tags": "タグ (キー: 値)。行を消すと、そのタグを削除します。",
+  "spec.tags.managed": "AWS が管理しているタグ (変更できません):"
 }

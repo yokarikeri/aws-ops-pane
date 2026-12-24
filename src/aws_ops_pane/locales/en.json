@@ -340,5 +340,20 @@
   "mutation.error.unknown_field": "unknown field",
   "mutation.error.read_only": "[READ-ONLY] must not be changed",
   "mutation.draft_failed": "Cannot use the file to edit: {message}",
-  "mutation.editor_failed": "Cannot start the editor: {message}"
+  "mutation.editor_failed": "Cannot start the editor: {message}",
+  "mutation.unsupported": "{type} cannot be edited.",
+  "mutation.read_only_context": "Read-only mode: changes are disabled.",
+  "mutation.gone": "{id} no longer exists.",
+  "mutation.stale": "{id} was changed by someone else in the meantime. Nothing has been applied.",
+  "mutation.dry_run_ignored": "The API did not honour DryRun.",
+  "mutation.current": "current",
+  "mutation.desired": "desired",
+  "mutation.tags.set": "set tags: {tags}",
+  "mutation.tags.remove": "remove tags: {tags}",
+  "mutation.tags.managed": "{key}: tags starting with aws: are managed by AWS",
+  "mutation.tags.key_length": "{key}: a key must have 1 to {max} characters",
+  "mutation.tags.value_length": "{key}: a value must have at most {max} characters",
+  "mutation.tags.count": "at most {max} tags are allowed",
+  "spec.tags": "Tags, as key: value. Removing a line deletes the tag.",
+  "spec.tags.managed": "Managed by AWS, not editable:"
 }
