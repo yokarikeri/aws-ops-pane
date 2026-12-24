@@ -162,9 +162,9 @@ tests/
 
 ### 3.6 AWS Emulator の位置づけ
 
-moto とは別の実装で読み取り系の操作を確かめる、任意の結合テスト層として使う (P1-15 で採用、P2-18 で実装)。既定のテスト実行には含めず、`mise run test:emulator` で明示的に実行する。
+moto とは別の実装で API の操作を確かめる、任意の結合テスト層として使う (P1-15 で採用、P2-18 で読み取り、P3-19 で変更を実装)。既定のテスト実行には含めず、`mise run test:emulator` で明示的に実行する。
 
-**互換性チェックの結果 (2026-12-24)**
+**互換性チェックの結果: 読み取り (2026-12-24)**
 
 `aws-emulator` スキルの手順で、操作ごとに判定した。対象は確認時点の最新リリース v1.0.1371 (開発機の版と同じ。レポートのコミット `0749643a`、採点 2026-12-23、sha256 `3c86a1a2…5260c4`)、トレース集のコミットは `f50b34c6`。WILL WORK の根拠のトレースはすべて passed。
 
@@ -197,13 +197,37 @@ moto とは別の実装で読み取り系の操作を確かめる、任意の結
 
 `DescribeImages` の判定が変わる条件: 本ツールと同じ引数の組み合わせを確かめるトレースがトレース集に入り、それが passed になること。
 
-Phase 03 以降の変更系の操作は未確認。使う時点で、同じ手順を最新リリースで行って確認する。
+**互換性チェックの結果: 変更 (2026-12-24)**
+
+同じ手順で判定した。対象は確認時点の最新リリース v1.0.1376 (レポートのコミット `b0cac485`、採点 2026-12-24、sha256 `d12a2de2…740a2d`)、トレース集のコミットは `f50b34c6`。開発機の版は 1 つ前に確認した v1.0.1371 だったので、判定に合わせるには更新が要る。
+
+| 操作 | 判定 | 根拠のトレース |
+| --- | --- | --- |
+| `ec2:CreateTags` | WILL WORK | `ec2/create-tags-one-call-tags-three-resource-types-and-overwrites-one` |
+| `ec2:DeleteTags` (値の指定なし) | WILL WORK | `ec2/delete-tags-key-without-value-strips-the-key-from-every-listed-resource-whatever-its-value` |
+| `ec2:AuthorizeSecurityGroupIngress` | WILL WORK | `ec2/ingress-request-with-three-permissions-adds-three-independently-revocable-rules` |
+| `ec2:AuthorizeSecurityGroupEgress` | WILL WORK | `ec2/egress-authorize-of-several-ranges-reports-one-rule-per-range` |
+| `ec2:RevokeSecurityGroupIngress` | WILL WORK | `ec2/revoking-a-described-ingress-rule-by-its-properties-needs-no-description` |
+| `ec2:RevokeSecurityGroupEgress` | **WILL NOT WORK** (FAILING_TRACE) | `ec2/op-contract-revoke-security-group-egress` が mismatch |
+| `ec2:UpdateSecurityGroupRuleDescriptionsIngress` / `Egress` | WILL WORK | `ec2/op-contract-update-security-group-rule-descriptions-ingress`、同 `-egress` |
+| 上の EC2 の操作に `DryRun=True` を付けたもの | **WILL NOT WORK** (UNVERIFIED) | 直接のトレースなし |
+| `elbv2:AddTags`、`elbv2:RemoveTags` | WILL WORK | `elbv2/add-remove-tags-round-trip` |
+| `elbv2:RegisterTargets` | WILL WORK | `elbv2/register-targets-and-describe-health` |
+| `elbv2:DeregisterTargets` | WILL WORK | `elbv2/deregister-targets-transitions-state` |
+| `iam:TagRole` | WILL WORK | `iam/tag-role` |
+| `iam:UntagRole` | WILL WORK | `iam/untag-role` |
+| `iam:SimulatePrincipalPolicy` | WILL WORK | `iam/op-contract-simulate-principal-policy` |
+
+判定が変わる条件: `RevokeSecurityGroupEgress` は、上のトレースが passed になること。`DryRun` は、その成功と拒否を確かめるトレースがトレース集に入り、passed になること。
+
+Phase 04 以降の操作は未確認。使う時点で、同じ手順を最新リリースで行って確認する。
 
 **テストの構成 (`tests/emulator/`)**
 
 - `mise run test:emulator` が、テスト専用の Emulator を空きポートと一時的な `HOME` で起動し、終わったら止める。利用者が起動している Emulator と `~/.aws` には触れない。利用統計の送信は切る (`-t off`)。`aws-emulator` が無ければ、スキップせずに失敗する。
 - 接続はアプリと同じ経路 (`connect()`) で行う。アカウントが `000000000000` でないか、接続先が起動した Emulator でなければ、リソースを作る前に中止する。
-- 1 組のリソースを作り、`load_graph()` と IAM ロールの詳細取得の結果を確かめる。判定の対象は読み取りだけで、準備に使う作成系の操作は判定していない。準備が失敗したら、本ツールの不具合とは限らない。
+- 1 組のリソースを作り、`load_graph()` と IAM ロールの詳細取得の結果を確かめる。準備に使う作成系の操作は判定していない。準備が失敗しても、本ツールの不具合とは限らない。
+- 変更は、ミューテータの計画をそのまま実行し、取り直した状態に変更が現れることを確かめる (`test_changes.py`)。ゲート 2 は `DryRun` を使うので通さない。ゲートから記録までの流れは moto で、`DryRun` の応答は `Stubber` で確かめる。
 
 **使うときの決まり**
 

@@ -1,5 +1,6 @@
 """Editing tags from the key press to the record, with moto (P3-19: TUI-15, MUT-03 to MUT-14)."""
 
+import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -128,6 +129,17 @@ def replacing(*pairs: tuple[str, str]) -> Edit:
             assert old in text
             text = text.replace(old, new)
         return text
+
+    return edit
+
+
+def with_items(field: str, item: str) -> Edit:
+    """Fill in an empty list of the spec."""
+
+    def edit(text: str) -> str:
+        changed, count = re.subn(rf"(?m)^  {field}:.*$", f"  {field}:\n    {item.rstrip()}", text)
+        assert count == 1, text
+        return changed
 
     return edit
 
@@ -275,6 +287,43 @@ async def test_edit_from_the_detail_screen(world: World) -> None:  # TUI-15
         await until(pilot, lambda: "No change" in notes(app))
         await until(pilot, idle(app))
     assert len(world.seen) == 1
+
+
+async def test_edit_rules_and_targets(world: World) -> None:
+    """CAT-05, MUT-08: a type with DryRun, and one without."""
+    elbv2 = boto3.client("elbv2", region_name=TEST_REGION)
+    arn = elbv2.create_target_group(
+        Name="web", Protocol="HTTP", Port=80, VpcId=world.vpc_id, TargetType="ip"
+    )["TargetGroups"][0]["TargetGroupArn"]
+    (group,) = world.ec2.describe_security_groups(
+        Filters=[{"Name": "vpc-id", "Values": [world.vpc_id]}]
+    )["SecurityGroups"]
+    rule = "- protocol: tcp\n      ports: 443\n      source: 10.0.0.0/8\n"
+    world.edits = [
+        with_items("ingress", rule),
+        with_items("targets", "- id: 10.0.0.5\n"),
+    ]
+    app = world.app()
+    async with app.run_test(size=(120, 40)) as pilot:
+        await ready(app, pilot)
+        for view, call, level in (
+            ("ec2.security-group", "ec2:AuthorizeSecurityGroupIngress", "DRY-RUN OK"),
+            ("elbv2.target-group", "elbv2:RegisterTargets", "PARAMS OK"),
+        ):
+            app.main.select_view(view)
+            await pilot.pause()
+            await pilot.press("e")
+            await until(pilot, shows(pilot, PreviewScreen))
+            assert call in visible(app) and level in visible(app)
+            await pilot.press("a")
+            await until(pilot, shows(pilot, ConfirmApplyScreen))
+            await pilot.press("y")
+            await until(pilot, idle(app))
+    (group,) = world.ec2.describe_security_groups(GroupIds=[group["GroupId"]])["SecurityGroups"]
+    assert [rule["FromPort"] for rule in group["IpPermissions"]] == [443]
+    (target,) = elbv2.describe_target_health(TargetGroupArn=arn)["TargetHealthDescriptions"]
+    assert target["Target"]["Id"] == "10.0.0.5"
+    assert len(git(world.audit, "log", "--format=%s").splitlines()) == 4
 
 
 async def test_failed_record_applies_nothing(world: World) -> None:  # MUT-12
