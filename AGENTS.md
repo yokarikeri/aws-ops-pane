@@ -45,7 +45,7 @@
 | `aws`       | セッション、クライアント、認証、並列取得                    | `core`、`config`、`boto3` / `botocore`                                 |
 | `resources` | リソース種別ごとのアダプタとミューテータ                    | `core`、`aws`                                                          |
 | `views`     | 複合ビュー定義                                              | `core`                                                                 |
-| `audit`     | スナップショット保存、Git 操作                              | `core`、`config`                                                       |
+| `audit`     | スナップショット保存、Git 操作                              | `core`、`config`、`ruamel.yaml`                                        |
 | `mutation`  | 変更ドキュメント、検証ゲート、計画、実行                    | `core`、`config`、`aws`、`audit`、`ruamel.yaml`                        |
 | `org`       | マルチアカウント基盤の定義、計画、適用 (`aws-ops-pane org`) | `core`、`config`、`aws`、`ruamel.yaml`                                 |
 | `tui`       | 画面、ウィジェット、ナビゲーション                          | 上記すべて、`textual`                                                  |

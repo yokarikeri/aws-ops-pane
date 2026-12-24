@@ -7,9 +7,10 @@ AMI adapter is left out; moto covers it.
 import pytest
 
 from aws_ops_pane import resources  # noqa: F401  (registers the adapters)
-from aws_ops_pane.aws.fetcher import enrich, load_graph
+from aws_ops_pane.aws.fetcher import enrich, fetch_current, load_graph
 from aws_ops_pane.core.graph import LoadState, ResourceGraph
 from aws_ops_pane.core.model import ResourceKey
+from aws_ops_pane.core.normalize import fingerprint
 from aws_ops_pane.core.registry import AdapterRegistry, registry
 from tests.aws_stack import Stack
 from tests.emulator.conftest import Connection
@@ -84,3 +85,13 @@ def test_role_details(connection: Connection, graph: ResourceGraph, stack: Stack
     assert [item["PolicyArn"] for item in details["AttachedPolicies"]] == [stack.policy]
     assert details["InlinePolicies"] == ["inline"]
     assert _refs(graph, "iam.instance-profile", stack.role, "roles") == {stack.role}
+
+
+def test_fetching_by_id_sees_the_same_state(connection: Connection, graph: ResourceGraph) -> None:
+    """RES-10, RES-11."""
+    for adapter in registry.all():
+        if adapter.type_id in UNVERIFIED_TYPES or adapter.type_id == "iam.role":
+            continue  # GetRole returns more than ListRoles
+        listed = graph.resources(adapter.type_id)[0]
+        found = fetch_current(registry, *connection, [listed.key])
+        assert fingerprint(adapter, found[listed.key]) == fingerprint(adapter, listed), listed.key

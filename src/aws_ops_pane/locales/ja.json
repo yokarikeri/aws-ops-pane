@@ -319,5 +319,12 @@
   "org.profiles.none": "~/.aws/config に追記するものはありません。",
   "org.profiles.configured": "設定済みのため省略: {profile}",
   "org.profiles.conflict": "省略: プロファイル {profile} は別の設定で存在します。手で編集してください: {settings}",
-  "org.profiles.no_account": "省略: {profile} (アカウント {account} はまだありません)"
+  "org.profiles.no_account": "省略: {profile} (アカウント {account} はまだありません)",
+  "audit.git_failed": "git {command} に失敗しました: {message}",
+  "audit.write_failed": "変更記録を書き込めません: {message}",
+  "audit.bad_record": "変更記録 {path} を読めません: {message}",
+  "audit.locked": "同じ記録先 ({path}) で、別のインスタンスが変更中です。",
+  "audit.after_unavailable": "適用後の状態を取得できませんでした: {message}",
+  "audit.commit_postponed": "結果をコミットできませんでした。次回の起動時に再試行します: {message}",
+  "audit.wrong_context": "先にアカウント {account}、リージョン {region} に切り替えてください。"
 }

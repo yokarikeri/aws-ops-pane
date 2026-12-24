@@ -37,5 +37,9 @@ class AwsApiError(AwsError):
         self.code = code
 
 
+class AuditError(AppError):
+    """The change record could not be read or written."""
+
+
 class LoadCancelledError(AppError):
     """A resource load was cancelled (for example because the context changed)."""

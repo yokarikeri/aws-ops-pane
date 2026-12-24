@@ -27,7 +27,7 @@ RESTRICTED: dict[str, set[str]] = {
     "rich": {"tui"},
     "boto3": {"aws", "resources", "mutation"},
     "botocore": {"aws", "resources", "mutation"},
-    "ruamel": {"mutation", "org"},
+    "ruamel": {"audit", "mutation", "org"},
 }
 
 

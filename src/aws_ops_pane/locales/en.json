@@ -319,5 +319,12 @@
   "org.profiles.none": "Nothing to add to ~/.aws/config.",
   "org.profiles.configured": "Already configured, not shown: {profile}",
   "org.profiles.conflict": "Not shown: profile {profile} exists with other settings. Edit it by hand: {settings}",
-  "org.profiles.no_account": "Not shown: {profile} (account {account} does not exist yet)"
+  "org.profiles.no_account": "Not shown: {profile} (account {account} does not exist yet)",
+  "audit.git_failed": "git {command} failed: {message}",
+  "audit.write_failed": "Cannot write the change record: {message}",
+  "audit.bad_record": "Cannot read the change record {path}: {message}",
+  "audit.locked": "Another instance is making a change with the same record directory ({path}).",
+  "audit.after_unavailable": "The state after the change could not be read: {message}",
+  "audit.commit_postponed": "The result was not committed; this is retried at the next start: {message}",
+  "audit.wrong_context": "Switch to account {account}, region {region} first."
 }

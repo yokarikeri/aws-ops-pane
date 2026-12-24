@@ -1,5 +1,6 @@
 """Shared fixtures. Every test runs isolated from the user's AWS and XDG files (DEV-05)."""
 
+import os
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -31,6 +32,8 @@ def isolated_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Ite
     """Dummy credentials, empty AWS config files, private XDG directories."""
     for name in _AWS_ENV_TO_CLEAR:
         monkeypatch.delenv(name, raising=False)
+    for name in [name for name in os.environ if name.startswith("GIT_")]:
+        monkeypatch.delenv(name)  # set when the tests run in the pre-commit hook
     aws_dir = tmp_path / "aws"
     aws_dir.mkdir()
     (aws_dir / "config").write_text("")

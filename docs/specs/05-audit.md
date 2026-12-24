@@ -44,7 +44,8 @@
 ```
 
 - `change_id` は `YYYYMMDDTHHMMSSZ-<4 桁の 16 進数>` (例: `20261116T021500Z-7f3a`)。時刻は UTC。
-- ファイル名に使えない文字を含む ID (ARN の `/` や `:`) は `_` に置き換える。元の ID は JSON の中と `change.yaml` に残る。
+- ファイル名に使えない文字を含む ID (ARN の `/` や `:`) は `_` に置き換え、末尾に元の ID のハッシュ 8 桁を付ける (`a+b` と `a=b` のような別の ID が同じ名前になるのを防ぐ)。元の ID は JSON の中と `change.yaml` に残る。
+- 記録先を初めて使うときに、`README.md` と、ロックファイルを除く `.gitignore` を書く。
 - `state/` は Git の差分で変化を追うためのもの。`git log -p -- state/<…>/<id>.json` でそのリソースの履歴が見える。
 - `changes/` は 1 回の変更を単体で読めるようにするためのもの。作成後は書き換えない。
 - 既定の `audit_dir` は `~/.local/share/aws-ops-pane/audit`。
@@ -55,6 +56,7 @@
 schema: aws-ops-pane.change/v1
 change_id: 20261116T021500Z-7f3a
 status: success                 # pending | success | failed | partial | interrupted
+after: captured                 # captured | unavailable (適用後の状態を取得できなかった)
 started_at: "2026-11-16T02:15:00Z"
 finished_at: "2026-11-16T02:15:04Z"
 tool_version: 0.3.0
@@ -66,6 +68,7 @@ context:
 kind: ec2.security-group
 action: update
 target: sg-0123456789abcdef0
+target_name: web-sg
 scope:
   - ec2.security-group/sg-0123456789abcdef0
 operations:
@@ -74,7 +77,7 @@ operations:
     api: AuthorizeSecurityGroupIngress
     params: { GroupId: sg-0123456789abcdef0, IpPermissions: [...] }
     precheck: dry-run-ok        # dry-run-ok | params-ok | skipped
-    result: success             # success | failed | not-run
+    result: success             # success | failed | running | unknown | not-run
     request_id: 1a2b3c4d-…
     error: null
 ```
@@ -88,7 +91,7 @@ begin(change)
   3. change.yaml (status: pending) と request.yaml を書く
   4. コミット A  "pre(<kind>): <action> <target>"
      -> 失敗したら例外。呼び出し側は変更を行わない
-[AWS への変更を実行]
+[AWS への変更を実行。1 操作ごとに change.yaml の result を書き換える (コミットはしない)]
 complete(change, results)
   5. scope のリソースを再取得し、after/ と state/ に書く (削除されたリソースは state/ から消す)
   6. change.yaml を結果で更新する
@@ -99,7 +102,9 @@ complete(change, results)
 この形にする理由:
 
 - コミット A の差分は「前回の記録以降に、本ツールの外で起きた変化」を表す。コミット B の差分は「今回の変更」だけを表す。両者が混ざらない。
-- 適用中に異常終了しても、コミット A と `status: pending` が残る。
+- 適用中に異常終了しても、コミット A と `status: pending` が残る。操作の直前に `running`、直後に結果を書くので、どこまで進んだかも分かる。
+- コミット A に失敗したら、書いたファイルを元に戻す。残すと、次回起動時に中断した変更と区別できない。
+- 適用後の再取得に失敗した場合 (認証の期限切れなど) も、結果は記録する。`after/` は書かず、`after: unavailable` とする。
 - コミット B に失敗した場合 (ディスクや Git の問題)、ファイルは残し、警告を出す。次回起動時に未コミットの記録を検出してコミットをやり直す。
 
 ### 3.4 コミット
@@ -122,7 +127,9 @@ Operations: 2 (ec2:AuthorizeSecurityGroupIngress, ec2:CreateTags)
 - コミットは `git add -- <paths>` の後、`git commit -m <msg> -- <paths>` とパスを明示する。これにより、他のステージ済みファイルを含めない (AUD-07)。
 - 作者は利用者の Git 設定に従う。未設定なら `-c user.name=aws-ops-pane -c user.email=aws-ops-pane@localhost` を付ける。
 - コミットの日時は、環境変数 `GIT_AUTHOR_DATE` と `GIT_COMMITTER_DATE` に設定のタイムゾーンのオフセット付きで渡す (AUD-10)。
-- フック (`pre-commit` など) による失敗を避けるため `--no-verify` を付ける。署名の設定は利用者のものに従う。
+- 利用者のフックは実行しない (`-c core.hooksPath=/dev/null`)。`--no-verify` では `post-commit` などが動くため。署名の設定は利用者のものに従う。
+- `GIT_DIR` や `GIT_INDEX_FILE` など、対象のリポジトリを変える環境変数は渡さない。Git のフックから起動されたときに、別のリポジトリへ書かないため。
+- 記録先が `.gitignore` で無視されていたら、コミットは失敗し、変更は行わない。強制的には追加しない。
 - push、pull、リモートの設定は行わない。
 
 ### 3.5 ロック
@@ -133,10 +140,10 @@ Operations: 2 (ec2:AuthorizeSecurityGroupIngress, ec2:CreateTags)
 
 起動時に `changes/` から `status: pending` の記録を探す。見つかったら通知し、利用者が選ぶと次を行う。
 
-1. `scope` のリソースを現在のコンテキストで再取得する (コンテキストが記録と違えば、切り替えを促す)。
+1. `scope` のリソースを現在のコンテキストで再取得する (アカウントかリージョンが記録と違えば行わず、切り替えを促す)。
 2. `after/` と `state/` を書き、`status: interrupted` に更新してコミットする。
 
-どの操作まで実行されたかは分からないため、`operations` の結果は `not-run` のままにし、その旨を記録に残す。
+`operations` の結果は記録済みのものを残す。`running` のままの操作は、AWS に届いたか分からないので `unknown` にする。ロックを取れない間は、別のインスタンスが実行中の変更かもしれないので、中断とはみなさない。
 
 ### 3.7 スナップショットの内容
 
