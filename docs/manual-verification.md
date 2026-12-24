@@ -66,7 +66,7 @@ scripts/verify-env/create-member-account.sh
 注意:
 
 - **AWS Control Tower を使っている場合**、この方法で作ったアカウントは Control Tower に登録されない。統制の対象にしたいなら、Account Factory から作ること。スクリプトはランディングゾーンを検出すると、その旨を表示する。
-- アカウントは簡単には消せない。閉じる操作をしても、完了まで 90 日かかる (§9)。
+- アカウントは簡単には消せない。閉じる操作をしても、完了まで 90 日かかる (§10)。
 
 ## 3. プロファイルを足す
 
@@ -242,9 +242,43 @@ aws elbv2 delete-target-group --target-group-arn "$(aws elbv2 describe-target-gr
 aws ec2 delete-security-group --group-id "$(aws ec2 describe-security-groups --filters Name=group-name,Values=aop-verify-edit --query 'SecurityGroups[0].GroupId' --output text)"
 ```
 
-## 9. 片付ける
+## 9. 作成・削除・再利用を確認する (手順 4 から 6 は課金あり)
 
-§7 と §8 のリソースがあれば、先に消す (残っていると VPC を削除できない)。
+Phase 04 の手順 ([tasks/phase-04/plan.md](../tasks/phase-04/plan.md))。手順 1 から 3 と 7 から 9 は §4 のネットワークだけでよい。手順 4 から 6 では、先に §7 の `compute-up.sh` を実行し、終わったらすぐ `compute-down.sh` で消す。
+
+```sh
+export AWS_PROFILE=aop-verify AWS_REGION=ap-northeast-1
+mise run run -- --profile aop-verify --audit-dir /tmp/aop-audit4
+```
+
+| 手順 | 操作 | 期待する結果 |
+| --- | --- | --- |
+| 1 | セキュリティグループの一覧で `n`。`group_name: aop-verify-new`、`description`、`vpc_id` (`aop-verify-main`)、`ingress` に 1 ルール、`tags` に 1 つを書いて適用する | 後の操作は `SKIPPED` と出る。適用後、一覧に現れる |
+| 2 | 1 のグループで `e`。ルールをもう 1 つ足して適用する | 差分どおりに変わる |
+| 3 | ルートテーブル `aop-verify-main` 以外の検証用のもので `e`。`192.0.2.0/24` をインターネットゲートウェイへ向けるルートを足し、次に消す | `local` のルートはコメントで出て、編集の対象にならない |
+| 4 | リスナールールの一覧で、`aop-verify` の ALB のルールを選んで `n`。条件を書いて作成し、`e` で条件と優先度を変え、`d` で消す | 削除では、最後に入力を求められる |
+| 5 | インスタンス `aop-verify-web-01` で `a`。停止し、`Ctrl+R` で停止を待ってから起動する | 停止の前に、必要なら警告が出る。エディタは開かない |
+| 6 | 使っている Elastic IP で `e`。`associated_with` を `""` にして解除し、元の ENI に戻す | 解除と関連付けが 1 操作ずつで済む |
+| 7 | `h` で履歴を開き、`Enter` で 1 件ずつ見る | 新しい順に並び、前後の差分が見える |
+| 8 | 履歴で 2 の記録を選び `u`。まず同じグループ、次に別のグループを選ぶ | 同じグループでは「変更なし」。別のグループでは差だけが計画になる |
+| 9 | 下のコマンドを実行する | `plan` は表示だけ。`apply` は確認の後に適用する。2 度目は「変更なし」になる |
+| 10 | 1 のグループで `d` | ID を入力するまで消えない。履歴に削除が残る |
+
+```sh
+f=$(ls -d /tmp/aop-audit4/changes/*/*/* | tail -1)/request.yaml   # 直前の変更
+mise run run -- --audit-dir /tmp/aop-audit4 plan  -f "$f" --profile aop-verify
+mise run run -- --audit-dir /tmp/aop-audit4 apply -f "$f" --profile aop-verify
+```
+
+最後に、別のディレクトリで導入できることを確かめる。
+
+```sh
+cd /tmp && uv tool install ~/projects/aws-ops-pane && aws-ops-pane --version && uv tool uninstall aws-ops-pane
+```
+
+## 10. 片付ける
+
+§7 から §9 のリソースがあれば、先に消す (残っていると VPC を削除できない)。
 
 ```sh
 scripts/verify-env/down.sh
@@ -264,7 +298,7 @@ aws organizations close-account --account-id <メンバーアカウント ID> --
 
 `~/.aws/config` に足したプロファイルも、不要なら消す。
 
-## 10. スクリプトについて
+## 11. スクリプトについて
 
 | スクリプト | 実行するアカウント | 内容 |
 | --- | --- | --- |

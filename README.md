@@ -2,7 +2,7 @@
 
 TUI 版の簡易 AWS マネジメントコンソール。ペイン表示で日々の運用 (Ops) を完結させることを狙う。
 
-> **状態: 閲覧と、タグ・セキュリティグループのルール・ターゲットの登録の変更ができる。** 新規作成、削除、起動・停止、記録からの再実行はまだ無い (Phase 04)。進み具合は [tasks/README.md](tasks/README.md)。
+> **状態: 閲覧、変更、記録、再実行がひととおりできる (0.1.0)。** 変更できる対象は [リソースカタログ §4](docs/specs/08-resource-catalog.md)。進み具合は [tasks/README.md](tasks/README.md)。
 
 ## 何をするツールか
 
@@ -25,6 +25,20 @@ TUI 版の簡易 AWS マネジメントコンソール。ペイン表示で日�
 | [tasks/](tasks/README.md) | フェーズごとの計画・タスク・バックログ・教訓 |
 | [docs/manual-verification.md](docs/manual-verification.md) | 実アカウントでの手動確認に使う、検証用アカウントとリソースの作り方 |
 | [AGENTS.md](AGENTS.md) | コーディングエージェント (と人間) 向けの作業ルール |
+
+## 導入
+
+前提: Linux (WSL2 上の Ubuntu で確認)、Python 3.14、[uv](https://docs.astral.sh/uv/)、AWS CLI v2、Git。
+
+```sh
+uv tool install /path/to/aws-ops-pane   # このリポジトリを clone した場所
+aws-ops-pane doctor                     # 足りないものと設定の誤りを調べる
+aws-ops-pane --profile <name>
+```
+
+更新は、リポジトリを新しくしてから `uv tool install --reinstall /path/to/aws-ops-pane`。削除は `uv tool uninstall aws-ops-pane`。
+
+設定は無くても動く。変えたいときは [設定例](docs/examples/config.toml) を `~/.config/aws-ops-pane/config.toml` に置く。本番のプロファイルは、`profile_rules` で `protected` か `read_only` にしておくとよい。
 
 ## 開発環境
 
@@ -51,7 +65,8 @@ mise run run -- --profile <name> --region ap-northeast-1
 | `r` | 関連リソースへジャンプ。`Esc` で元の位置へ戻る |
 | `y` | コピー (表、行、ID、ARN、JSON) |
 | `s` / `c` / `b` | 並べ替え / 列の選択 / サイドバーの開閉 |
-| `e` | 編集 (下記) |
+| `e` / `n` / `d` / `a` | 編集 / 新規作成 / 削除 / アクション (起動・停止・再起動) |
+| `h` | 変更履歴 |
 | `Ctrl+P` | コマンドパレット |
 | `Ctrl+R` | 再取得 |
 | `p` | プロファイルとリージョンの切り替え |
@@ -64,7 +79,22 @@ mise run run -- --profile <name> --region ap-northeast-1
 3. `a` で最終確認に進む。`profile_rules` で `protected = true` にしたプロファイルでは、対象の ID の入力が要る。
 4. 適用の前後の状態が、記録用の Git リポジトリ (既定は `~/.local/share/aws-ops-pane/audit`、`--audit-dir` で変更) に 1 回ずつコミットされる。push はしない。
 
-閲覧だけにするときは `--read-only` を付ける。
+作成 (`n`) では、必須の項目を埋めた YAML を書く。削除 (`d`) では、必ず対象の ID を入力する。閲覧だけにするときは `--read-only` を付ける。
+
+### 履歴を見る、もう一度適用する
+
+`h` で変更履歴を開く。`Enter` で操作の結果と前後の差分を見て、`u` で再利用する。同じリソースか別のリソースを選ぶと、その変更が書き込まれた YAML が開き、通常の変更と同じ流れで進む。
+
+記録の `request.yaml` は、画面なしでも適用できる。
+
+```sh
+aws-ops-pane plan  -f request.yaml --profile <name>   # 計画を表示するだけ
+aws-ops-pane apply -f request.yaml --profile <name>   # 確認のうえ適用し、記録する (--yes で確認を省略)
+```
+
+記録先の Git リポジトリは、そのまま調べられる。`git log -p -- state/` で、リソースごとの状態の変化を追える。
+
+### 認証とログ
 
 SSO のセッションが切れていると、`aws sso login` を実行するかを尋ねる。設定ファイルの例は [docs/examples/config.toml](docs/examples/config.toml)、ログは `~/.local/state/aws-ops-pane/log/` に出る。
 

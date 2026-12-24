@@ -176,6 +176,13 @@ def test_associate_move_and_disassociate() -> None:
     assert change_address(USED, graph, associated_with="i-0a")[0] == []
 
 
+def test_unknown_interface_is_not_associated_twice() -> None:
+    res = address(
+        AssociationId="eipassoc-1", NetworkInterfaceId="eni-0c", PrivateIpAddress="10.0.0.9"
+    )
+    assert change_address(res, network(), private_ip="")[0] == []
+
+
 def test_what_an_association_touches() -> None:
     graph = network()
     operations, new = change_address(USED, graph, associated_with="eni-0b")

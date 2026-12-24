@@ -13,7 +13,8 @@ from botocore import xform_name
 from aws_ops_pane import resources  # noqa: F401  (registers the adapters)
 from aws_ops_pane.aws.fetcher import fetch_current
 from aws_ops_pane.core.graph import ResourceGraph
-from aws_ops_pane.core.model import ResourceKey
+from aws_ops_pane.core.model import Resource, ResourceKey
+from aws_ops_pane.core.mutator import Operation
 from aws_ops_pane.core.registry import registry
 from tests.emulator.conftest import Connection
 
@@ -33,6 +34,17 @@ VERIFIED = {
     "DeregisterTargets",
     "TagRole",
     "UntagRole",
+    "CreateSecurityGroup",
+    "DeleteSecurityGroup",
+    "CreateRoute",
+    "ReplaceRoute",
+    "DeleteRoute",
+    "AssociateAddress",
+    "DisassociateAddress",
+    "CreateRule",
+    "ModifyRule",
+    "DeleteRule",
+    "SetRulePriorities",
 }
 
 type Change = Callable[[ResourceKey, dict[str, Any]], list[str]]
@@ -66,7 +78,8 @@ def change(connection: Connection) -> Change:
             getattr(client, xform_name(operation.api))(**operation.params)
         after = fetch_current(registry, *connection, [key])[key]
         assert mutator.reached(new, mutator.to_spec(after, graph))
-        assert mutator.plan("update", after, mutator.to_spec(after, graph), new).operations == ()
+        again = mutator.resolve(after, new, graph)
+        assert mutator.plan("update", after, mutator.to_spec(after, graph), again).operations == ()
         return [operation.api for operation in operations]
 
     return apply
@@ -129,3 +142,125 @@ def test_role_tags(connection: Connection, change: Change) -> None:
     key = ResourceKey("iam.role", "edit")
     assert change(key, {"tags": {"team": "web", "env": "dev"}}) == ["TagRole"]
     assert change(key, {"tags": {"team": "ops"}}) == ["TagRole", "UntagRole"]
+
+
+def run(connection: Connection, operations: tuple[Operation, ...]) -> tuple[list[str], str]:
+    """Call them in order. Returns the APIs and the id of what they created."""
+    created = ""
+    for operation in operations:
+        assert operation.api in VERIFIED
+        ready = operation.with_id(created)
+        client = connection[0].client(operation.service)
+        response = getattr(client, xform_name(operation.api))(**ready.params)
+        created = operation.created_id(response) or created
+    return [operation.api for operation in operations], created
+
+
+def create_and_delete(
+    connection: Connection, type_id: str, graph: ResourceGraph, fields: dict[str, Any]
+) -> tuple[ResourceKey, list[str], Callable[[], list[str]]]:
+    """Create one from the template. The last value deletes it again."""
+    adapter = registry.get(type_id)
+    assert adapter is not None and adapter.mutator is not None
+    mutator = adapter.mutator
+    blank = mutator.blank(None, graph)
+    new = mutator.spec_model.model_validate({**blank.model_dump(exclude_none=True), **fields})
+    new = mutator.resolve(None, new, graph)
+    issues = mutator.validate(blank, new, graph)
+    assert not [issue for issue in issues if issue.severity == "error"]
+    apis, created = run(connection, mutator.plan_create(new).operations)
+    key = ResourceKey(type_id, created)
+
+    def current() -> Resource | None:
+        return fetch_current(registry, *connection, [key]).get(key)
+
+    found = current()
+    assert found is not None and mutator.reached(new, mutator.to_spec(found, graph))
+
+    def delete() -> list[str]:
+        res = current()
+        assert res is not None
+        spec = mutator.to_spec(res, graph)
+        apis, _ = run(connection, mutator.plan("delete", res, spec, spec).operations)
+        assert current() is None
+        return apis
+
+    return key, apis, delete
+
+
+def test_new_security_group(connection: Connection, vpc: str) -> None:
+    graph = ResourceGraph()
+    found = fetch_current(registry, *connection, [ResourceKey("ec2.vpc", vpc)])
+    graph.add("ec2.vpc", found.values())
+    fields = {
+        "group_name": "created",
+        "description": "made here",
+        "vpc_id": vpc,
+        "ingress": [rule("tcp", "443", {"source": "198.51.100.0/24"}, "office")],
+        "tags": {"team": "web"},
+    }
+    _, apis, delete = create_and_delete(connection, "ec2.security-group", graph, fields)
+    assert apis == ["CreateSecurityGroup", "AuthorizeSecurityGroupIngress"]
+    assert delete() == ["DeleteSecurityGroup"]
+
+
+def test_routes_and_addresses(connection: Connection, vpc: str, change: Change) -> None:
+    ec2 = connection[0].client("ec2")
+    gateway = ec2.create_internet_gateway()["InternetGateway"]["InternetGatewayId"]
+    ec2.attach_internet_gateway(InternetGatewayId=gateway, VpcId=vpc)
+    subnet = ec2.create_subnet(VpcId=vpc, CidrBlock="10.50.7.0/24")["Subnet"]["SubnetId"]
+    first, second = (
+        ec2.create_network_interface(SubnetId=subnet)["NetworkInterface"]["NetworkInterfaceId"]
+        for _ in range(2)
+    )
+    table = ec2.create_route_table(VpcId=vpc)["RouteTable"]["RouteTableId"]
+    key = ResourceKey("ec2.route-table", table)
+    outside = {"destination": "0.0.0.0/0", "target": gateway}
+    lab = {"destination": "192.0.2.0/24", "target": first}
+    assert change(key, {"routes": [outside, lab]}) == ["CreateRoute", "CreateRoute"]
+    assert change(key, {"routes": [{**lab, "target": second}]}) == ["ReplaceRoute", "DeleteRoute"]
+
+    key = ResourceKey("ec2.elastic-ip", ec2.allocate_address(Domain="vpc")["AllocationId"])
+    assert change(key, {"associated_with": first}) == ["AssociateAddress"]
+    assert change(key, {"associated_with": second}) == ["AssociateAddress"]
+    assert change(key, {"associated_with": ""}) == ["DisassociateAddress"]
+
+
+def test_listener_rules(connection: Connection, vpc: str, change: Change) -> None:
+    ec2, elbv2 = (connection[0].client(name) for name in ("ec2", "elbv2"))
+    zones = [zone["ZoneName"] for zone in ec2.describe_availability_zones()["AvailabilityZones"]]
+    subnets = [
+        ec2.create_subnet(VpcId=vpc, CidrBlock=f"10.50.{8 + i}.0/24", AvailabilityZone=zone)[
+            "Subnet"
+        ]["SubnetId"]
+        for i, zone in enumerate(zones[:2])
+    ]
+    balancer = elbv2.create_load_balancer(Name="edit", Subnets=subnets, Scheme="internal")
+    arns = [
+        elbv2.create_target_group(
+            Name=f"rule-{i}", Protocol="HTTP", Port=80, VpcId=vpc, TargetType="ip"
+        )["TargetGroups"][0]["TargetGroupArn"]
+        for i in range(2)
+    ]
+    listener = elbv2.create_listener(
+        LoadBalancerArn=balancer["LoadBalancers"][0]["LoadBalancerArn"],
+        Protocol="HTTP",
+        Port=80,
+        DefaultActions=[{"Type": "forward", "TargetGroupArn": arns[0]}],
+    )["Listeners"][0]["ListenerArn"]
+    graph = ResourceGraph()
+    found = fetch_current(registry, *connection, [ResourceKey("elbv2.listener", listener)])
+    graph.add("elbv2.listener", found.values())
+
+    def forward(arn: str) -> dict[str, Any]:
+        return {"type": "forward", "target_groups": [{"arn": arn}]}
+
+    def paths(value: str) -> list[dict[str, Any]]:
+        return [{"field": "path-pattern", "values": [value]}]
+
+    fields = {"conditions": paths("/a/*"), "action": forward(arns[0])}
+    key, apis, delete = create_and_delete(connection, "elbv2.listener-rule", graph, fields)
+    assert apis == ["CreateRule"]
+    edited = {"conditions": paths("/b/*"), "action": forward(arns[1]), "priority": "30"}
+    assert change(key, edited) == ["ModifyRule", "SetRulePriorities"]
+    assert delete() == ["DeleteRule"]

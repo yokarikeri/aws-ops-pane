@@ -220,7 +220,29 @@ moto とは別の実装で API の操作を確かめる、任意の結合テス�
 
 判定が変わる条件: `RevokeSecurityGroupEgress` は、上のトレースが passed になること。`DryRun` は、その成功と拒否を確かめるトレースがトレース集に入り、passed になること。
 
-Phase 04 以降の操作は未確認。使う時点で、同じ手順を最新リリースで行って確認する。
+**互換性チェックの結果: Phase 04 で増えた変更 (2026-12-24)**
+
+同じ手順で判定した。対象は確認時点の最新リリース v1.0.1378 (レポートのコミット `a182399a`、採点 2026-12-24、sha256 `773a5218…a07ef`)、トレース集のコミットは `f50b34c6`。開発機は 1.0.1377 で、1 つ古い。
+
+| 操作 | 判定 | 根拠のトレース |
+| --- | --- | --- |
+| `ec2:CreateSecurityGroup`、`ec2:DeleteSecurityGroup` | WILL WORK | `ec2/op-contract-create-security-group` |
+| `ec2:CreateRoute` (ゲートウェイ) | WILL WORK | `ec2/route-table-routes-read-back-with-origin-and-state-beside-the-local-routes` |
+| `ec2:ReplaceRoute` (ENI) | WILL WORK | `ec2/op-contract-replace-route` |
+| `ec2:DeleteRoute` | WILL WORK | `ec2/op-contract-delete-route` |
+| `ec2:AssociateAddress` (`AllowReassociation=True`) | WILL WORK | `ec2/op-contract-associate-address-already-associated-rejected`、`ec2/eip-reassociation-blocked-without-allow-reassociation`、`ec2/eip-reassociation-without-allow-reassociation-rejected` |
+| `ec2:DisassociateAddress` | WILL WORK | `ec2/op-contract-disassociate-address`、`ec2/eip-association-to-secondary-private-ip-lands-on-that-address` |
+| `ec2:StartInstances` | WILL WORK | `ec2/op-contract-start-instances` |
+| `ec2:StopInstances` | WILL WORK | `ec2/op-contract-stop-instances` |
+| `ec2:RebootInstances` | **WILL NOT WORK** (FAILING_TRACE) | `ec2/reboot-keeps-addresses-dns-names-interface-and-root-volume` が fail (`ec2/reboot-request-keeps-instance-identity-and-is-ignored-once-terminated` は pass) |
+| `elbv2:CreateRule` (パス → 転送) | WILL WORK | `elbv2/create-rule-basic`、`elbv2/alb-listener-target-group-lifecycle` |
+| `elbv2:ModifyRule` (パス → 転送) | WILL WORK | `elbv2/modify-rule-updates-actions-and-conditions` |
+| `elbv2:DeleteRule` | WILL WORK | `elbv2/op-contract-delete-rule`、`elbv2/delete-rule-then-not-found` |
+| `elbv2:SetRulePriorities` | WILL WORK | `elbv2/set-rule-priorities-reorders-rules` |
+
+判定が変わる条件: `RebootInstances` は、fail のトレースが pass になること。ほかの条件やアクションを持つルールは判定していない。インスタンスの起動・停止は、結合テストには含めず、moto と実機で確かめる。
+
+新しい操作は、使う時点で同じ手順を最新リリースで行って確認する。
 
 **テストの構成 (`tests/emulator/`)**
 
@@ -238,7 +260,13 @@ Phase 04 以降の操作は未確認。使う時点で、同じ手順を最新�
 - 更新は `mise run emulator:update` (`scripts/update-aws-emulator.sh`) で行う。パッケージ・署名・公開鍵を取得し、鍵のフィンガープリント (`98BC F336 A3BE 53B7 34E9 67C5 2E5B F49B D940 F624`) と署名を検証してから、`sudo apt-get install` する。`-- --check` を付けると検証だけを行う。起動中の Emulator があると止まる (更新で状態が消えるため)。
 - 更新は確認なしで行ってよい (2026-11-17 にユーザーが許可)。
 
-### 3.7 手動確認
+### 3.7 配布
+
+- 利用者は `uv tool install <リポジトリの場所>` で導入する。Python 3.14 が要る。AWS CLI と Git は別に入れてもらい、`aws-ops-pane doctor` で確かめる。
+- バージョンは `pyproject.toml` の `version` を正とし、セマンティックバージョニングに従う。1.0.0 までは、変更ドキュメントと記録の形式を変えるときにマイナーを上げる。
+- PyPI などへの公開は行わない。公開範囲とライセンスが決まるまでは、パッケージのメタデータにもライセンスを書かない。
+
+### 3.8 手動確認
 
 フェーズの完了時に、利用者が実アカウントで確認する。手順はそのフェーズの `plan.md` に書く。Phase 01 - 02 は読み取りだけ。Phase 03 以降の変更の確認は、検証用のアカウントか、消してよいリソースで行う。
 

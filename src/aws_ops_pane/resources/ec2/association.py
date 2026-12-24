@@ -68,7 +68,10 @@ class ElasticIpMutator(Ec2TagApi[ElasticIpSpec]):
             private_ip = ""
         elif not private_ip or (interface != old.associated_with and private_ip == old.private_ip):
             res = graph.get(ResourceKey(INTERFACE, interface))
-            private_ip = str(res.raw.get("PrivateIpAddress") or "") if res else ""
+            if res is not None:
+                private_ip = str(res.raw.get("PrivateIpAddress") or "")
+            else:  # not loaded: AWS chooses, unless there is nothing to do
+                private_ip = old.private_ip if interface == old.associated_with else ""
         return new.model_copy(update={"associated_with": interface, "private_ip": private_ip})
 
     def validate(
