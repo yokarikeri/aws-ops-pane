@@ -1,7 +1,7 @@
 """In-memory resource graph with bidirectional relations (docs/specs/02-resource-graph.md)."""
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
 
@@ -67,6 +67,31 @@ class ResourceGraph:
                             self._reverse.setdefault(target, {}).setdefault(
                                 relation.reverse, []
                             ).append(Ref(relation.reverse, res.key, True))
+
+    def patched(
+        self,
+        keys: Iterable[ResourceKey],
+        resources: Iterable[Resource],
+        relations_for: Callable[[str], Sequence[RelationDef]],
+    ) -> ResourceGraph:
+        """A new graph where ``resources`` replace ``keys``; the others are gone (RES-10)."""
+        graph = ResourceGraph()
+        graph._by_type = {type_id: dict(bucket) for type_id, bucket in self._by_type.items()}
+        graph._status = dict(self._status)
+        found = {res.key: res for res in resources}
+        changed = {*keys, *found}
+        for key in changed:
+            bucket = graph._by_type.setdefault(key.type_id, {})
+            if key in found:
+                bucket[key.id] = found[key]
+            else:
+                bucket.pop(key.id, None)
+        for type_id in {key.type_id for key in changed}:
+            if graph.is_loaded(type_id):
+                count = len(graph._by_type[type_id])
+                graph._status[type_id] = replace(graph._status[type_id], count=count)
+        graph.link(relations_for)
+        return graph
 
     # ------------------------------------------------------------------ reading
 

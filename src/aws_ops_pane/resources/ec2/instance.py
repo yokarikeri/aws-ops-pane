@@ -1,12 +1,12 @@
 """ec2.instance (docs/specs/08-resource-catalog.md §3.3)."""
 
-from collections.abc import Iterable
+from collections.abc import Iterator
+from typing import Any
 
 from aws_ops_pane.core.adapter import (
     ColumnDef,
     FetchContext,
     RelationDef,
-    ResourceAdapter,
     id_column,
     name_column,
     ref_column,
@@ -15,7 +15,7 @@ from aws_ops_pane.core.adapter import (
 from aws_ops_pane.core.graph import ResourceGraph
 from aws_ops_pane.core.model import Resource
 from aws_ops_pane.core.registry import register
-from aws_ops_pane.resources.ec2.common import ec2_resource, paginate
+from aws_ops_pane.resources.ec2.common import Ec2Adapter
 
 
 def _instance_profile(res: Resource, _graph: ResourceGraph) -> list[str]:
@@ -25,9 +25,21 @@ def _instance_profile(res: Resource, _graph: ResourceGraph) -> list[str]:
 
 
 @register
-class InstanceAdapter(ResourceAdapter):
+class InstanceAdapter(Ec2Adapter):
     type_id = "ec2.instance"
-    service = "ec2"
+    operation = "describe_instances"
+    result_key = "Reservations"
+    id_field = "InstanceId"
+    id_filter = "instance-id"
+    set_like_paths = (
+        "BlockDeviceMappings",
+        "NetworkInterfaces",
+        "NetworkInterfaces[].Groups",
+        "NetworkInterfaces[].Ipv6Addresses",
+        "NetworkInterfaces[].PrivateIpAddresses",
+        "ProductCodes",
+        "SecurityGroups",
+    )
     title = "view.ec2.instance"
     category = "nav.compute"
     columns = (
@@ -88,7 +100,6 @@ class InstanceAdapter(ResourceAdapter):
         ),
     )
 
-    def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
-        for reservation in paginate(ctx, "describe_instances", "Reservations"):
-            for raw in reservation.get("Instances", []):
-                yield ec2_resource(ctx, self.type_id, "InstanceId", raw)
+    def items(self, ctx: FetchContext, **params: Any) -> Iterator[dict[str, Any]]:
+        for reservation in super().items(ctx, **params):
+            yield from reservation.get("Instances", [])

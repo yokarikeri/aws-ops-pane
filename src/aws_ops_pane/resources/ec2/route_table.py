@@ -1,13 +1,10 @@
 """ec2.route-table (docs/specs/08-resource-catalog.md §3.1)."""
 
-from collections.abc import Iterable
 from typing import Any
 
 from aws_ops_pane.core.adapter import (
     ColumnDef,
-    FetchContext,
     RelationDef,
-    ResourceAdapter,
     count_column,
     id_column,
     name_column,
@@ -17,7 +14,7 @@ from aws_ops_pane.core.adapter import (
 from aws_ops_pane.core.graph import ResourceGraph
 from aws_ops_pane.core.model import Resource
 from aws_ops_pane.core.registry import register
-from aws_ops_pane.resources.ec2.common import ec2_resource, paginate
+from aws_ops_pane.resources.ec2.common import Ec2Adapter
 
 _DESTINATION_FIELDS = (
     "DestinationCidrBlock",
@@ -56,9 +53,13 @@ def _routes(res: Resource, _graph: ResourceGraph) -> list[str]:
 
 
 @register
-class RouteTableAdapter(ResourceAdapter):
+class RouteTableAdapter(Ec2Adapter):
     type_id = "ec2.route-table"
-    service = "ec2"
+    operation = "describe_route_tables"
+    result_key = "RouteTables"
+    id_field = "RouteTableId"
+    id_filter = "route-table-id"
+    set_like_paths = ("Associations", "PropagatingVgws", "Routes")
     title = "view.ec2.route-table"
     category = "nav.network"
     columns = (
@@ -91,7 +92,3 @@ class RouteTableAdapter(ResourceAdapter):
             reverse="route_tables",
         ),
     )
-
-    def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
-        for raw in paginate(ctx, "describe_route_tables", "RouteTables"):
-            yield ec2_resource(ctx, self.type_id, "RouteTableId", raw)

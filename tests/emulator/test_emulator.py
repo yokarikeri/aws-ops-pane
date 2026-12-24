@@ -11,8 +11,8 @@ from aws_ops_pane.aws.fetcher import enrich, load_graph
 from aws_ops_pane.core.graph import LoadState, ResourceGraph
 from aws_ops_pane.core.model import ResourceKey
 from aws_ops_pane.core.registry import AdapterRegistry, registry
+from tests.aws_stack import Stack
 from tests.emulator.conftest import Connection
-from tests.emulator.stack import Stack
 from tests.resources.helpers import cell
 
 pytestmark = pytest.mark.emulator

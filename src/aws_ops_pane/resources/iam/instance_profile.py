@@ -23,6 +23,8 @@ class InstanceProfileAdapter(ResourceAdapter):
     title = "view.iam.instance-profile"
     category = "nav.iam"
     scope = Scope.GLOBAL
+    set_like_paths = ("Roles",)
+    volatile_paths = ("Roles[].RoleLastUsed",)
     columns = (
         name_column(),
         ref_column("roles", "col.role", "roles"),

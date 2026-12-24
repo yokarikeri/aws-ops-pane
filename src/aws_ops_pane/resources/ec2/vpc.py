@@ -1,11 +1,7 @@
 """ec2.vpc (docs/specs/08-resource-catalog.md §3.1)."""
 
-from collections.abc import Iterable
-
 from aws_ops_pane.core.adapter import (
     ColumnDef,
-    FetchContext,
-    ResourceAdapter,
     id_column,
     name_column,
     tags_column,
@@ -13,7 +9,7 @@ from aws_ops_pane.core.adapter import (
 from aws_ops_pane.core.graph import ResourceGraph
 from aws_ops_pane.core.model import Resource
 from aws_ops_pane.core.registry import register
-from aws_ops_pane.resources.ec2.common import ec2_resource, paginate
+from aws_ops_pane.resources.ec2.common import Ec2Adapter
 
 
 def _extra_cidrs(res: Resource, _graph: ResourceGraph) -> list[str]:
@@ -23,9 +19,13 @@ def _extra_cidrs(res: Resource, _graph: ResourceGraph) -> list[str]:
 
 
 @register
-class VpcAdapter(ResourceAdapter):
+class VpcAdapter(Ec2Adapter):
     type_id = "ec2.vpc"
-    service = "ec2"
+    operation = "describe_vpcs"
+    result_key = "Vpcs"
+    id_field = "VpcId"
+    id_filter = "vpc-id"
+    set_like_paths = ("CidrBlockAssociationSet", "Ipv6CidrBlockAssociationSet")
     title = "view.ec2.vpc"
     category = "nav.network"
     columns = (
@@ -39,7 +39,3 @@ class VpcAdapter(ResourceAdapter):
         ColumnDef("owner", "col.owner", "OwnerId", default=False, max_width=12),
         tags_column(),
     )
-
-    def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
-        for raw in paginate(ctx, "describe_vpcs", "Vpcs"):
-            yield ec2_resource(ctx, self.type_id, "VpcId", raw)

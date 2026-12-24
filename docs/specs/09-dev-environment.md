@@ -109,7 +109,7 @@ markers = ["emulator: starts a private AWS Emulator (opt-in)"]
 | `mise run format` | `ruff format` と `ruff check --fix` |
 | `mise run lint` | `ruff format --check` と `ruff check` |
 | `mise run typecheck` | `uv run mypy` |
-| `mise run test` | `uv run pytest` |
+| `mise run test` | `uv run pytest` (最大 12 並列) |
 | `mise run test:emulator` | AWS Emulator を使う結合テスト (§3.6)。`check` には含めない |
 | `mise run check` | `lint`、`typecheck`、`test` をすべて実行 |
 

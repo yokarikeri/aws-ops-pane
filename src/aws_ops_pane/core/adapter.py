@@ -1,7 +1,7 @@
 """Per-type read definitions: fetch, columns, relations (docs/specs/02-resource-graph.md)."""
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import cache
@@ -132,10 +132,25 @@ class ResourceAdapter(ABC):
     relations: ClassVar[tuple[RelationDef, ...]] = ()
     lazy: ClassVar[bool] = False
     """Whether ``enrich`` has more to fetch when the detail is opened (RES-09)."""
+    volatile_paths: ClassVar[tuple[str, ...]] = ()
+    """Parts of ``snapshot`` that change by themselves, such as ``Items[].LastUsed`` (RES-11)."""
+    set_like_paths: ClassVar[tuple[str, ...]] = ()
+    """Lists in ``snapshot`` whose order means nothing (RES-11)."""
 
     @abstractmethod
     def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
         """Fetch every resource of this type in the context. Always paginate."""
+
+    def fetch_ids(self, ctx: FetchContext, ids: Collection[str]) -> Iterable[Resource]:
+        """Fetch the current state of some resources; missing ones are left out (RES-10).
+
+        May return more detail than ``fetch``, for example the tags of an IAM role.
+        """
+        return [res for res in self.fetch(ctx) if res.key.id in ids]
+
+    def snapshot(self, res: Resource) -> dict[str, Any]:
+        """The state to compare and to record, before normalization (RES-11)."""
+        return res.raw
 
     def enrich(self, ctx: FetchContext, res: Resource) -> dict[str, Any]:
         """Fetch the expensive details of one resource; stored in ``Resource.extra``."""

@@ -142,3 +142,34 @@ def test_sort_key_orders_numbers_text_and_empty() -> None:  # TUI-02
 def test_column_definition_defaults() -> None:
     column = ColumnDef("k", "col.name", "Field")
     assert column.default and column.truncate == "end"
+
+
+def test_patched_graph_equals_a_full_reload() -> None:  # RES-10
+    registry = network_registry()
+    graph = network_graph(registry)
+    moved = make_resource("t.subnet", "subnet-a", {"VpcId": "vpc-2"}, name="moved")
+    added = make_resource("t.subnet", "subnet-d", {"VpcId": "vpc-1"})
+    removed = ResourceKey("t.subnet", "subnet-b")
+    patched = graph.patched([moved.key, removed], [moved, added], registry.relations_for)
+
+    vpcs = {rid: ResourceKey("t.vpc", rid) for rid in ("vpc-1", "vpc-2")}
+
+    def subnets(source: ResourceGraph, vpc: str) -> set[str]:
+        return {ref.key.id for ref in source.refs(vpcs[vpc]).get("subnets", ())}
+
+    assert subnets(patched, "vpc-1") == {"subnet-d"}
+    assert subnets(patched, "vpc-2") == {"subnet-a", "subnet-c"}
+    assert patched.get(removed) is None
+    assert patched.status("t.subnet").count == 3
+    # The graph on the screen is untouched.
+    assert subnets(graph, "vpc-1") == {"subnet-a", "subnet-b"}
+    assert graph.display_name(moved.key) == "public-a"
+
+
+def test_patched_marks_references_to_a_deleted_resource() -> None:  # RES-05, RES-10
+    registry = network_registry()
+    patched = network_graph(registry).patched(
+        [ResourceKey("t.vpc", "vpc-1")], [], registry.relations_for
+    )
+    (ref,) = patched.refs(ResourceKey("t.subnet", "subnet-a"))["vpc"]
+    assert ref.resolved is False

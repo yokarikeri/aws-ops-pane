@@ -1,12 +1,10 @@
 """ec2.network-interface (docs/specs/08-resource-catalog.md §3.3)."""
 
-from collections.abc import Iterable
+from typing import Any
 
 from aws_ops_pane.core.adapter import (
     ColumnDef,
-    FetchContext,
     RelationDef,
-    ResourceAdapter,
     id_column,
     name_column,
     ref_column,
@@ -15,7 +13,7 @@ from aws_ops_pane.core.adapter import (
 from aws_ops_pane.core.graph import ResourceGraph
 from aws_ops_pane.core.model import Resource, ResourceKey
 from aws_ops_pane.core.registry import register
-from aws_ops_pane.resources.ec2.common import ec2_resource, paginate
+from aws_ops_pane.resources.ec2.common import Ec2Adapter
 
 
 def _attached_to(res: Resource, graph: ResourceGraph) -> str | None:
@@ -28,9 +26,14 @@ def _attached_to(res: Resource, graph: ResourceGraph) -> str | None:
 
 
 @register
-class NetworkInterfaceAdapter(ResourceAdapter):
+class NetworkInterfaceAdapter(Ec2Adapter):
     type_id = "ec2.network-interface"
-    service = "ec2"
+    operation = "describe_network_interfaces"
+    result_key = "NetworkInterfaces"
+    id_field = "NetworkInterfaceId"
+    id_filter = "network-interface-id"
+    tags_field = "TagSet"  # unlike the other EC2 describe calls
+    set_like_paths = ("Groups", "Ipv6Addresses", "PrivateIpAddresses")
     title = "view.ec2.network-interface"
     category = "nav.network"
     columns = (
@@ -77,9 +80,5 @@ class NetworkInterfaceAdapter(ResourceAdapter):
         ),
     )
 
-    def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
-        for raw in paginate(ctx, "describe_network_interfaces", "NetworkInterfaces"):
-            # This API returns the tags as TagSet, unlike the other EC2 describe calls.
-            res = ec2_resource(ctx, self.type_id, "NetworkInterfaceId", raw, tags_field="TagSet")
-            res.name = res.name or raw.get("Description") or None
-            yield res
+    def display_name(self, raw: dict[str, Any], tagged: str | None) -> str | None:
+        return tagged or raw.get("Description") or None

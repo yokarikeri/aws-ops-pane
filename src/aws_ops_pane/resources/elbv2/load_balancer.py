@@ -1,6 +1,7 @@
 """elbv2.load-balancer (docs/specs/08-resource-catalog.md §3.2)."""
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
+from typing import Any
 
 from aws_ops_pane.core.adapter import (
     ColumnDef,
@@ -13,7 +14,17 @@ from aws_ops_pane.core.adapter import (
 )
 from aws_ops_pane.core.model import Resource
 from aws_ops_pane.core.registry import register
-from aws_ops_pane.resources.elbv2.common import LOAD_BALANCER, elb_resource, fetch_tags, paginate
+from aws_ops_pane.resources.elbv2.common import (
+    LOAD_BALANCER,
+    elb_resource,
+    fetch_tags,
+    for_each,
+    paginate,
+)
+
+
+def _describe(ctx: FetchContext, **params: Any) -> Iterable[Any]:
+    return paginate(ctx, "describe_load_balancers", "LoadBalancers", **params)
 
 
 @register
@@ -46,8 +57,23 @@ class LoadBalancerAdapter(ResourceAdapter):
         ),
     )
 
+    set_like_paths = (
+        "AvailabilityZones",
+        "AvailabilityZones[].LoadBalancerAddresses",
+        "SecurityGroups",
+    )
+
     def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
-        found = list(paginate(ctx, "describe_load_balancers", "LoadBalancers"))
+        return self._with_tags(ctx, _describe(ctx))
+
+    def fetch_ids(self, ctx: FetchContext, ids: Collection[str]) -> Iterable[Resource]:
+        def one(arn: str) -> list[Any]:
+            return list(_describe(ctx, LoadBalancerArns=[arn]))
+
+        return self._with_tags(ctx, for_each(sorted(ids), one))
+
+    def _with_tags(self, ctx: FetchContext, items: Iterable[Any]) -> Iterable[Resource]:
+        found = list(items)
         tags = fetch_tags(ctx, [raw["LoadBalancerArn"] for raw in found])
         for raw in found:
             arn = raw["LoadBalancerArn"]

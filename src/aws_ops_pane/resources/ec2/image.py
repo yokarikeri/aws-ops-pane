@@ -1,33 +1,33 @@
 """ec2.image (docs/specs/08-resource-catalog.md §3.3)."""
 
-from collections.abc import Iterable
-from itertools import batched
+from collections.abc import Iterable, Iterator
+from typing import Any
 
 from aws_ops_pane.core.adapter import (
     ColumnDef,
     FetchContext,
-    ResourceAdapter,
     id_column,
     name_column,
     tags_column,
 )
 from aws_ops_pane.core.model import Resource
 from aws_ops_pane.core.registry import register
-from aws_ops_pane.resources.ec2.common import ec2_resource, iso_datetime, paginate
-
-_FILTER_LIMIT = 200
-"""Values that one EC2 filter accepts."""
+from aws_ops_pane.resources.ec2.common import Ec2Adapter, iso_datetime
 
 
 @register
-class ImageAdapter(ResourceAdapter):
+class ImageAdapter(Ec2Adapter):
     """The account's own AMIs plus those its instances were launched from.
 
     Never ask without an owner or a filter: that returns every public AMI.
     """
 
     type_id = "ec2.image"
-    service = "ec2"
+    operation = "describe_images"
+    result_key = "Images"
+    id_field = "ImageId"
+    id_filter = "image-id"
+    set_like_paths = ("BlockDeviceMappings", "ProductCodes")
     title = "view.ec2.image"
     category = "nav.compute"
     depends_on = ("ec2.instance",)
@@ -60,17 +60,14 @@ class ImageAdapter(ResourceAdapter):
 
     def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
         found: set[str] = set()
-        for res in self._describe(ctx, Owners=["self"], IncludeDisabled=True):
+        for res in self.describe(ctx, Owners=["self"]):
             found.add(res.key.id)
             yield res
         used = {res.raw.get("ImageId") for res in ctx.loaded("ec2.instance")}
-        missing = sorted(str(image) for image in used - found if image)
-        for ids in batched(missing, _FILTER_LIMIT, strict=False):
-            # A filter skips deregistered AMIs; ImageIds would fail the whole call.
-            yield from self._describe(ctx, Filters=[{"Name": "image-id", "Values": list(ids)}])
+        yield from self.fetch_ids(ctx, {str(image) for image in used - found if image})
 
-    def _describe(self, ctx: FetchContext, **params: object) -> Iterable[Resource]:
-        for raw in paginate(ctx, "describe_images", "Images", IncludeDeprecated=True, **params):
-            res = ec2_resource(ctx, self.type_id, "ImageId", raw)
-            res.name = raw.get("Name") or res.name
-            yield res
+    def items(self, ctx: FetchContext, **params: Any) -> Iterator[dict[str, Any]]:
+        return super().items(ctx, IncludeDeprecated=True, IncludeDisabled=True, **params)
+
+    def display_name(self, raw: dict[str, Any], tagged: str | None) -> str | None:
+        return raw.get("Name") or tagged

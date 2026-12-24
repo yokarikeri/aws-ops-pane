@@ -1,7 +1,7 @@
 """iam.role (docs/specs/08-resource-catalog.md §3.3)."""
 
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from typing import Any
 
 from aws_ops_pane.core.adapter import (
@@ -60,6 +60,7 @@ class RoleAdapter(ResourceAdapter):
     category = "nav.iam"
     scope = Scope.GLOBAL
     lazy = True
+    volatile_paths = ("RoleLastUsed",)
     columns = (
         name_column(),
         ColumnDef("path", "col.path", "Path", priority=60),
@@ -80,6 +81,18 @@ class RoleAdapter(ResourceAdapter):
     def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
         for raw in paginate(ctx, "list_roles", "Roles"):
             yield iam_resource(self.type_id, "RoleName", raw)
+
+    def fetch_ids(self, ctx: FetchContext, ids: Collection[str]) -> Iterable[Resource]:
+        """Unlike the list, GetRole returns the tags."""
+        client = ctx.client("iam")
+        for name in sorted(ids):
+            try:
+                raw = client.get_role(RoleName=name)["Role"]
+            except client.exceptions.NoSuchEntityException:
+                continue
+            res = iam_resource(self.type_id, "RoleName", raw)
+            res.tags = {str(tag["Key"]): str(tag["Value"]) for tag in raw.get("Tags") or []}
+            yield res
 
     def enrich(self, ctx: FetchContext, res: Resource) -> dict[str, Any]:
         """ListRoles leaves out the tags, the last use and the policies."""

@@ -1,7 +1,7 @@
 """Staged, parallel loading of the resource graph (docs/specs/02-resource-graph.md §3.6)."""
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from typing import Any
 
@@ -17,7 +17,7 @@ from aws_ops_pane.core.errors import (
 )
 from aws_ops_pane.core.graph import LoadState, LoadStatus, ResourceGraph
 from aws_ops_pane.core.i18n import t
-from aws_ops_pane.core.model import Resource
+from aws_ops_pane.core.model import Resource, ResourceKey
 from aws_ops_pane.core.registry import AdapterRegistry
 from aws_ops_pane.core.timefmt import now_utc
 
@@ -91,6 +91,29 @@ def enrich(
         return adapter.enrich(AwsFetchContext(clients, context, {}), res)
     except Exception as exc:
         raise map_exception(exc, service=adapter.service) from exc
+
+
+def fetch_current(
+    registry: AdapterRegistry,
+    clients: ClientFactory,
+    context: AwsContext,
+    keys: Iterable[ResourceKey],
+) -> dict[ResourceKey, Resource]:
+    """The current state of ``keys``; deleted ones are left out (RES-10). Raises ``AppError``."""
+    ctx = AwsFetchContext(clients, context, {})
+    ids_by_type: dict[str, list[str]] = {}
+    for key in dict.fromkeys(keys):
+        ids_by_type.setdefault(key.type_id, []).append(key.id)
+    found: dict[ResourceKey, Resource] = {}
+    for type_id, ids in ids_by_type.items():
+        adapter = registry.get(type_id)
+        if adapter is None:
+            raise ValueError(f"unknown resource type: {type_id}")
+        try:
+            found.update((res.key, res) for res in adapter.fetch_ids(ctx, ids))
+        except Exception as exc:
+            raise map_exception(exc, service=adapter.service) from exc
+    return found
 
 
 def load_graph(

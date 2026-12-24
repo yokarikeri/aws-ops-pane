@@ -1,14 +1,12 @@
 """ec2.security-group (docs/specs/08-resource-catalog.md §3.2)."""
 
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 from aws_ops_pane.core.adapter import (
     ColumnDef,
     DetailTable,
-    FetchContext,
     RelationDef,
-    ResourceAdapter,
     count_column,
     id_column,
     name_column,
@@ -18,7 +16,7 @@ from aws_ops_pane.core.adapter import (
 from aws_ops_pane.core.graph import ResourceGraph
 from aws_ops_pane.core.model import Resource, ResourceKey
 from aws_ops_pane.core.registry import register
-from aws_ops_pane.resources.ec2.common import ec2_resource, paginate
+from aws_ops_pane.resources.ec2.common import Ec2Adapter
 
 TYPE_ID = "ec2.security-group"
 _INGRESS = "IpPermissions"
@@ -30,6 +28,13 @@ _PEERS = (
     ("Ipv6Ranges", "CidrIpv6"),
     ("PrefixListIds", "PrefixListId"),
     ("UserIdGroupPairs", "GroupId"),
+)
+
+
+_SET_LIKE_PATHS = tuple(
+    path
+    for side in (_INGRESS, _EGRESS)
+    for path in (side, *(f"{side}[].{field}" for field, _id in _PEERS))
 )
 
 
@@ -103,9 +108,13 @@ def _count_column(key: str, side: str) -> ColumnDef:
 
 
 @register
-class SecurityGroupAdapter(ResourceAdapter):
+class SecurityGroupAdapter(Ec2Adapter):
     type_id = TYPE_ID
-    service = "ec2"
+    operation = "describe_security_groups"
+    result_key = "SecurityGroups"
+    id_field = "GroupId"
+    id_filter = "group-id"
+    set_like_paths = _SET_LIKE_PATHS
     title = "view.ec2.security-group"
     category = "nav.network"
     columns = (
@@ -131,11 +140,8 @@ class SecurityGroupAdapter(ResourceAdapter):
         RelationDef("referenced_groups", TYPE_ID, _referenced_groups, reverse="referencing_groups"),
     )
 
-    def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
-        for raw in paginate(ctx, "describe_security_groups", "SecurityGroups"):
-            res = ec2_resource(ctx, self.type_id, "GroupId", raw)
-            res.name = res.name or raw.get("GroupName")
-            yield res
+    def display_name(self, raw: dict[str, Any], tagged: str | None) -> str | None:
+        return tagged or raw.get("GroupName")
 
     def detail_tables(self, res: Resource, graph: ResourceGraph) -> Sequence[DetailTable]:
         return tuple(

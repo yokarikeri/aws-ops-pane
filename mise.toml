@@ -42,7 +42,7 @@ run = "uv run mypy"
 
 [tasks.test]
 description = "テストを実行する (実 AWS・エミュレーター不要)"
-run = "uv run pytest -n 4"
+run = "uv run pytest -n auto --maxprocesses 12"
 
 [tasks."test:emulator"]
 description = "AWS Emulator を使う結合テスト (専用の Emulator を起動して止める)"

@@ -1,12 +1,8 @@
 """ec2.subnet (docs/specs/08-resource-catalog.md §3.1)."""
 
-from collections.abc import Iterable
-
 from aws_ops_pane.core.adapter import (
     ColumnDef,
-    FetchContext,
     RelationDef,
-    ResourceAdapter,
     id_column,
     name_column,
     ref_column,
@@ -15,7 +11,7 @@ from aws_ops_pane.core.adapter import (
 from aws_ops_pane.core.graph import ResourceGraph
 from aws_ops_pane.core.model import Resource
 from aws_ops_pane.core.registry import register
-from aws_ops_pane.resources.ec2.common import ec2_resource, paginate
+from aws_ops_pane.resources.ec2.common import Ec2Adapter
 
 
 def effective_route_table(res: Resource, graph: ResourceGraph) -> list[str]:
@@ -33,9 +29,14 @@ def effective_route_table(res: Resource, graph: ResourceGraph) -> list[str]:
 
 
 @register
-class SubnetAdapter(ResourceAdapter):
+class SubnetAdapter(Ec2Adapter):
     type_id = "ec2.subnet"
-    service = "ec2"
+    operation = "describe_subnets"
+    result_key = "Subnets"
+    id_field = "SubnetId"
+    id_filter = "subnet-id"
+    set_like_paths = ("Ipv6CidrBlockAssociationSet",)
+    volatile_paths = ("AvailableIpAddressCount",)
     title = "view.ec2.subnet"
     category = "nav.network"
     columns = (
@@ -76,7 +77,3 @@ class SubnetAdapter(ResourceAdapter):
         RelationDef("vpc", "ec2.vpc", "VpcId", reverse="subnets"),
         RelationDef("route_table", "ec2.route-table", effective_route_table, reverse="subnets"),
     )
-
-    def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
-        for raw in paginate(ctx, "describe_subnets", "Subnets"):
-            yield ec2_resource(ctx, self.type_id, "SubnetId", raw)

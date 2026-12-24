@@ -1,26 +1,25 @@
 """ec2.volume (docs/specs/08-resource-catalog.md §3.3)."""
 
-from collections.abc import Iterable
-
 from aws_ops_pane.core.adapter import (
     ColumnDef,
-    FetchContext,
     RelationDef,
-    ResourceAdapter,
     id_column,
     name_column,
     ref_column,
     tags_column,
 )
-from aws_ops_pane.core.model import Resource
 from aws_ops_pane.core.registry import register
-from aws_ops_pane.resources.ec2.common import ec2_resource, paginate
+from aws_ops_pane.resources.ec2.common import Ec2Adapter
 
 
 @register
-class VolumeAdapter(ResourceAdapter):
+class VolumeAdapter(Ec2Adapter):
     type_id = "ec2.volume"
-    service = "ec2"
+    operation = "describe_volumes"
+    result_key = "Volumes"
+    id_field = "VolumeId"
+    id_filter = "volume-id"
+    set_like_paths = ("Attachments",)
     title = "view.ec2.volume"
     category = "nav.compute"
     columns = (
@@ -40,7 +39,3 @@ class VolumeAdapter(ResourceAdapter):
     relations = (
         RelationDef("instance", "ec2.instance", "Attachments[].InstanceId", reverse="volumes"),
     )
-
-    def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
-        for raw in paginate(ctx, "describe_volumes", "Volumes"):
-            yield ec2_resource(ctx, self.type_id, "VolumeId", raw)

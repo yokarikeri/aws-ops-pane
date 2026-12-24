@@ -18,7 +18,7 @@ import pytest
 from aws_ops_pane.aws.clients import ClientFactory
 from aws_ops_pane.aws.context import AwsContext, connect, find_profile
 from aws_ops_pane.config.settings import Settings
-from tests.emulator.stack import Stack, build_stack
+from tests.aws_stack import Stack, build_stack
 
 # The emulator's behavior is compared with AWS in this region only.
 REGION = "us-west-2"

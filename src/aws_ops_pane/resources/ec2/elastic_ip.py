@@ -1,26 +1,28 @@
 """ec2.elastic-ip (docs/specs/08-resource-catalog.md §3.3)."""
 
-from collections.abc import Iterable
+from collections.abc import Iterator
+from typing import Any
 
 from aws_ops_pane.core.adapter import (
     ColumnDef,
     FetchContext,
     RelationDef,
-    ResourceAdapter,
     id_column,
     name_column,
     ref_column,
     tags_column,
 )
-from aws_ops_pane.core.model import Resource
 from aws_ops_pane.core.registry import register
-from aws_ops_pane.resources.ec2.common import ec2_resource
+from aws_ops_pane.resources.ec2.common import Ec2Adapter
 
 
 @register
-class ElasticIpAdapter(ResourceAdapter):
+class ElasticIpAdapter(Ec2Adapter):
     type_id = "ec2.elastic-ip"
-    service = "ec2"
+    operation = "describe_addresses"
+    result_key = "Addresses"
+    id_field = "AllocationId"
+    id_filter = "allocation-id"
     title = "view.ec2.elastic-ip"
     category = "nav.network"
     columns = (
@@ -44,9 +46,9 @@ class ElasticIpAdapter(ResourceAdapter):
         ),
     )
 
-    def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
+    def items(self, ctx: FetchContext, **params: Any) -> Iterator[dict[str, Any]]:
         # DescribeAddresses has no pagination: one call returns every address.
-        for raw in ctx.client("ec2").describe_addresses().get("Addresses", []):
-            res = ec2_resource(ctx, self.type_id, "AllocationId", raw)
-            res.name = res.name or raw.get("PublicIp")
-            yield res
+        yield from ctx.client("ec2").describe_addresses(**params).get("Addresses", [])
+
+    def display_name(self, raw: dict[str, Any], tagged: str | None) -> str | None:
+        return tagged or raw.get("PublicIp")

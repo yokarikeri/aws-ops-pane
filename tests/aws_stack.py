@@ -1,4 +1,4 @@
-"""One resource of every type the integration tests read, created in the emulator."""
+"""One resource of every type, created through boto3 (in moto or in AWS Emulator)."""
 
 import json
 from dataclasses import dataclass
@@ -57,7 +57,7 @@ def build_stack(clients: ClientFactory, region: str) -> Stack:
             AvailabilityZone=f"{region}{zone}",
             TagSpecifications=_tags("subnet", f"app-{zone}"),
         )["Subnet"]["SubnetId"]
-        for index, zone in enumerate("ab")
+        for index, zone in enumerate("ac")
     )
     route_table = ec2.create_route_table(VpcId=vpc)["RouteTable"]["RouteTableId"]
     ec2.associate_route_table(RouteTableId=route_table, SubnetId=subnet_a)

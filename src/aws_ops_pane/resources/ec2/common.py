@@ -1,12 +1,17 @@
 """Helpers shared by the EC2 adapters."""
 
-from collections.abc import Iterator
+from abc import ABC
+from collections.abc import Collection, Iterable, Iterator
 from datetime import datetime
-from typing import Any
+from itertools import batched
+from typing import Any, ClassVar
 
-from aws_ops_pane.core.adapter import FetchContext
+from aws_ops_pane.core.adapter import FetchContext, ResourceAdapter
 from aws_ops_pane.core.model import Resource, ResourceKey
 from aws_ops_pane.core.timefmt import now_utc
+
+_FILTER_LIMIT = 200
+"""Values that one EC2 filter accepts."""
 
 
 def tags_of(raw: dict[str, Any], field: str = "Tags") -> dict[str, str]:
@@ -50,3 +55,37 @@ def ec2_resource(
         tags=tags,
         fetched_at=now_utc(),
     )
+
+
+class Ec2Adapter(ResourceAdapter, ABC):
+    """A type read with one ``Describe*`` call."""
+
+    service = "ec2"
+    operation: ClassVar[str]
+    """boto3 method name."""
+    result_key: ClassVar[str]
+    id_field: ClassVar[str]
+    id_filter: ClassVar[str]
+    """Name of the filter on the id. Unlike the id parameters, it skips missing resources."""
+    tags_field: ClassVar[str] = "Tags"
+
+    def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
+        return self.describe(ctx)
+
+    def fetch_ids(self, ctx: FetchContext, ids: Collection[str]) -> Iterable[Resource]:
+        for batch in batched(sorted(ids), _FILTER_LIMIT, strict=False):
+            yield from self.describe(ctx, Filters=[{"Name": self.id_filter, "Values": list(batch)}])
+
+    def describe(self, ctx: FetchContext, **params: Any) -> Iterator[Resource]:
+        for raw in self.items(ctx, **params):
+            res = ec2_resource(ctx, self.type_id, self.id_field, raw, tags_field=self.tags_field)
+            res.name = self.display_name(raw, res.name)
+            yield res
+
+    def items(self, ctx: FetchContext, **params: Any) -> Iterator[dict[str, Any]]:
+        """The raw resources of the response."""
+        return paginate(ctx, self.operation, self.result_key, **params)
+
+    def display_name(self, raw: dict[str, Any], tagged: str | None) -> str | None:
+        """``tagged`` is the Name tag."""
+        return tagged

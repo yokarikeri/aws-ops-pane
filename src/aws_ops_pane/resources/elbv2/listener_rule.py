@@ -1,6 +1,6 @@
 """elbv2.listener-rule (docs/specs/08-resource-catalog.md §3.2)."""
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from typing import Any
 
 from aws_ops_pane.core.adapter import (
@@ -24,6 +24,20 @@ from aws_ops_pane.resources.elbv2.common import (
     forwarded_to,
     paginate,
 )
+
+_CONDITION_CONFIGS = (
+    "HostHeader",
+    "HttpHeader",
+    "HttpRequestMethod",
+    "PathPattern",
+    "QueryString",
+    "SourceIp",
+)
+
+
+def _listener_arn(rule_arn: str) -> str:
+    """``…:listener-rule/app/<name>/<lb>/<listener>/<rule>`` without the last part."""
+    return rule_arn.rpartition("/")[0].replace(":listener-rule/", ":listener/", 1)
 
 
 def _load_balancer(res: Resource, graph: ResourceGraph) -> str | None:
@@ -108,16 +122,14 @@ class ListenerRuleAdapter(ResourceAdapter):
         ),
     )
 
-    def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
-        def rules(listener: Resource) -> list[Resource]:
-            arn = listener.key.id
-            return [
-                elb_resource(
-                    self.type_id, raw["RuleArn"], str(raw["Priority"]), {**raw, "ListenerArn": arn}
-                )
-                for raw in paginate(ctx, "describe_rules", "Rules", ListenerArn=arn)
-            ]
+    set_like_paths = (
+        "Actions[].ForwardConfig.TargetGroups",
+        "Conditions",
+        "Conditions[].Values",
+        *(f"Conditions[].{name}Config.Values" for name in _CONDITION_CONFIGS),
+    )
 
+    def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
         # Rules are a feature of application load balancers only.
         application = {
             res.key.id for res in ctx.loaded(LOAD_BALANCER) if res.raw.get("Type") == "application"
@@ -125,4 +137,20 @@ class ListenerRuleAdapter(ResourceAdapter):
         listeners = [
             res for res in ctx.loaded(LISTENER) if res.raw["LoadBalancerArn"] in application
         ]
-        return for_each(listeners, rules)
+        return for_each(
+            listeners, lambda listener: self._describe(ctx, ListenerArn=listener.key.id)
+        )
+
+    def fetch_ids(self, ctx: FetchContext, ids: Collection[str]) -> Iterable[Resource]:
+        return for_each(sorted(ids), lambda arn: self._describe(ctx, RuleArns=[arn]))
+
+    def _describe(self, ctx: FetchContext, **params: Any) -> list[Resource]:
+        return [
+            elb_resource(
+                self.type_id,
+                raw["RuleArn"],
+                str(raw["Priority"]),
+                {**raw, "ListenerArn": _listener_arn(raw["RuleArn"])},
+            )
+            for raw in paginate(ctx, "describe_rules", "Rules", **params)
+        ]

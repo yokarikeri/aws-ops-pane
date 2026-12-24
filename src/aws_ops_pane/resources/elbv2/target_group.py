@@ -1,6 +1,6 @@
 """elbv2.target-group (docs/specs/08-resource-catalog.md §3.2)."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from typing import Any
 
 from aws_ops_pane.core.adapter import (
@@ -35,6 +35,11 @@ def _targets(res: Resource) -> list[dict[str, Any]]:
 
 def _state(target: dict[str, Any]) -> str:
     return str((target.get("TargetHealth") or {}).get("State", "?"))
+
+
+def registered_targets(res: Resource) -> list[dict[str, Any]]:
+    """Targets being deregistered are still listed for a while; they do not count."""
+    return [target for target in _targets(res) if _state(target) != "draining"]
 
 
 def _health(res: Resource, _graph: ResourceGraph) -> str:
@@ -113,8 +118,24 @@ class TargetGroupAdapter(ResourceAdapter):
         ),
     )
 
+    set_like_paths = ("LoadBalancerArns", "Targets")
+
     def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
-        found = list(paginate(ctx, "describe_target_groups", "TargetGroups"))
+        return self._with_health(ctx, list(self._describe(ctx)))
+
+    def fetch_ids(self, ctx: FetchContext, ids: Collection[str]) -> Iterable[Resource]:
+        found = for_each(sorted(ids), lambda arn: list(self._describe(ctx, TargetGroupArns=[arn])))
+        return self._with_health(ctx, found)
+
+    def snapshot(self, res: Resource) -> dict[str, Any]:
+        """The registered targets without their health, which changes by itself."""
+        rest = {key: value for key, value in res.raw.items() if key != "TargetHealthDescriptions"}
+        return {**rest, "Targets": [target["Target"] for target in registered_targets(res)]}
+
+    def _describe(self, ctx: FetchContext, **params: Any) -> Iterable[Any]:
+        return paginate(ctx, "describe_target_groups", "TargetGroups", **params)
+
+    def _with_health(self, ctx: FetchContext, found: list[Any]) -> Iterable[Resource]:
         tags = fetch_tags(ctx, [raw["TargetGroupArn"] for raw in found])
         client = ctx.client("elbv2")
 

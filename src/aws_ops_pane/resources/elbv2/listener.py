@@ -1,6 +1,6 @@
 """elbv2.listener (docs/specs/08-resource-catalog.md §3.2)."""
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from typing import Any
 
 from aws_ops_pane.core.adapter import (
@@ -68,13 +68,19 @@ class ListenerAdapter(ResourceAdapter):
         ),
     )
 
-    def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
-        def listeners(balancer: Resource) -> list[Resource]:
-            return [
-                elb_resource(self.type_id, raw["ListenerArn"], _name(raw), raw)
-                for raw in paginate(
-                    ctx, "describe_listeners", "Listeners", LoadBalancerArn=balancer.key.id
-                )
-            ]
+    set_like_paths = ("Certificates", "DefaultActions[].ForwardConfig.TargetGroups")
 
-        return for_each(ctx.loaded(LOAD_BALANCER), listeners)
+    def fetch(self, ctx: FetchContext) -> Iterable[Resource]:
+        return for_each(
+            ctx.loaded(LOAD_BALANCER),
+            lambda balancer: self._describe(ctx, LoadBalancerArn=balancer.key.id),
+        )
+
+    def fetch_ids(self, ctx: FetchContext, ids: Collection[str]) -> Iterable[Resource]:
+        return for_each(sorted(ids), lambda arn: self._describe(ctx, ListenerArns=[arn]))
+
+    def _describe(self, ctx: FetchContext, **params: Any) -> list[Resource]:
+        return [
+            elb_resource(self.type_id, raw["ListenerArn"], _name(raw), raw)
+            for raw in paginate(ctx, "describe_listeners", "Listeners", **params)
+        ]

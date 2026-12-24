@@ -20,7 +20,9 @@ TARGET_GROUP = "elbv2.target-group"
 _TAG_BATCH = 20
 """ARNs that one DescribeTags call accepts."""
 _WORKERS = 4
-_GONE = frozenset({"LoadBalancerNotFound", "ListenerNotFound", "TargetGroupNotFound"})
+_GONE = frozenset(
+    {"LoadBalancerNotFound", "ListenerNotFound", "RuleNotFound", "TargetGroupNotFound"}
+)
 
 
 def paginate(ctx: FetchContext, operation: str, result_key: str, **params: Any) -> Iterator[Any]:
