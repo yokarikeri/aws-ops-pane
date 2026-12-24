@@ -16,6 +16,7 @@ from aws_ops_pane.core.model import ResourceKey
 from aws_ops_pane.core.mutator import CREATE, UPDATE, Operation, Spec
 from aws_ops_pane.mutation.document import (
     Problem,
+    Request,
     Template,
     check_document,
     embed_errors,
@@ -38,6 +39,9 @@ if TYPE_CHECKING:
     from aws_ops_pane.tui.app import OpsPaneApp
 
 log = logging.getLogger(__name__)
+
+type Start = Callable[[], tuple[Template, str]]
+"""Reads the present state. Returns its template and the text to begin editing with."""
 
 
 class ChangeFlow:
@@ -71,23 +75,31 @@ class ChangeFlow:
 
     # ------------------------------------------------------------------ the flow
 
-    async def run(self, action: str, type_id: str, key: ResourceKey | None) -> Outcome | None:
-        """Edit if the action needs it, check, confirm, apply. None if nothing was applied."""
-        if action == CREATE:
-            near = self._graph.get(key) if key is not None else None
-            return await self._edited(
-                lambda: self._changes.start_create(type_id, near, self._graph)
-            )
-        assert key is not None
+    async def run(
+        self, action: str, type_id: str, key: ResourceKey | None, request: Request | None = None
+    ) -> Outcome | None:
+        """Edit if the action needs it, check, confirm, apply. None if nothing was applied.
 
-        def start() -> Template:
-            return self._changes.start(key, action, self._graph)
+        ``request`` fills in the document with an earlier change (MUT-16).
+        """
 
-        return await (self._edited(start) if action == UPDATE else self._unedited(start))
+        def start() -> tuple[Template, str]:
+            if request is not None:
+                return self._changes.start_request(request, key, self._graph)
+            if action == CREATE:
+                near = self._graph.get(key) if key is not None else None
+                template = self._changes.start_create(type_id, near, self._graph)
+            else:
+                assert key is not None
+                template = self._changes.start(key, action, self._graph)
+            return template, template.text
 
-    async def _unedited(self, start: Callable[[], Template]) -> Outcome | None:
+        edited = action in (CREATE, UPDATE)
+        return await (self._edited(start) if edited else self._unedited(start))
+
+    async def _unedited(self, start: Start) -> Outcome | None:
         """There is nothing to write for this action (MUT-15)."""
-        template = await self._busy(t("change.reading"), start)
+        template, _ = await self._busy(t("change.reading"), start)
         proposal, problems = await self._prepare(template, template.spec, template.text)
         if proposal is None:
             raise AppError("\n".join(problem.message for problem in problems))
@@ -95,32 +107,33 @@ class ChangeFlow:
             return None
         return await self._apply(proposal)
 
-    async def _edited(self, start: Callable[[], Template]) -> Outcome | None:
+    async def _edited(self, start: Start) -> Outcome | None:
         while True:
-            template = await self._busy(t("change.reading"), start)
+            template, text = await self._busy(t("change.reading"), start)
             draft = self._changes.new_draft(template)
+            draft.write(text)
             try:
                 outcome = await self._until_applied(template, draft)
             except StaleError as exc:
-                self._keep_or_discard(template, draft)
+                self._keep_or_discard((template.text, text), draft)
                 if await self._app.push_screen_wait(
                     ConfirmScreen(t("change.stale_retry", message=str(exc)))
                 ):
                     continue
                 return None
             except BaseException:
-                self._keep_or_discard(template, draft)
+                self._keep_or_discard((template.text, text), draft)
                 raise
             if outcome is None:
-                self._keep_or_discard(template, draft)
+                self._keep_or_discard((template.text, text), draft)
             else:
                 draft.discard()
             return outcome
 
-    def _keep_or_discard(self, template: Template, draft: Draft) -> None:
+    def _keep_or_discard(self, generated: tuple[str, ...], draft: Draft) -> None:
         """Keep what the user has written, and say where (MUT-14)."""
         try:
-            unchanged = strip_errors(draft.read()) == template.text
+            unchanged = strip_errors(draft.read()) in generated
         except AppError:
             unchanged = False
         if unchanged:

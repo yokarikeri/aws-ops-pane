@@ -1,7 +1,7 @@
 """The change document: rendering, parsing, gate 1 (docs/specs/04-mutation.md §3.1, §3.3)."""
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from io import StringIO
 from typing import Any
 
@@ -12,8 +12,9 @@ from ruamel.yaml.error import MarkedYAMLError, YAMLError
 from ruamel.yaml.resolver import BaseResolver
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
+from aws_ops_pane.core.errors import AppError
 from aws_ops_pane.core.i18n import t
-from aws_ops_pane.core.mutator import CREATE, Path, Spec
+from aws_ops_pane.core.mutator import CREATE, Path, Spec, SpecField
 
 API_VERSION = "aws-ops-pane/v1"
 _ERRORS_BEGIN = "# ==== aws-ops-pane: "
@@ -42,6 +43,8 @@ class Template:
     spec: Spec
     """The state the template shows."""
     text: str
+    notes: Mapping[str, Sequence[str]] = field(default_factory=dict)
+    """More comment lines, by field of the spec."""
 
     def header(self) -> dict[str, Any]:
         """Everything but the spec. None of it may be edited."""
@@ -152,16 +155,26 @@ def _field(name: str, value: Any, comments: Sequence[str], *, read_only: bool) -
     return [*_comment("\n".join(comments)), *lines]
 
 
-def _render_spec(
-    spec: Spec, notes: Mapping[str, Sequence[str]], *, creating: bool = False
-) -> list[str]:
-    lines = []
-    for name, value in spec_data(spec).items():
-        info = spec.field_info(name)
-        comments = [*(t(info.comment).splitlines() if info else ()), *notes.get(name, ())]
-        read_only = bool(info and info.read_only) and not creating
-        lines += _field(name, value, comments, read_only=read_only)
-    return lines
+def _info(template: Template, name: str) -> SpecField | None:
+    """None for a field that the spec does not have, too: a request may contain anything."""
+    known = name in type(template.spec).model_fields
+    return template.spec.field_info(name) if known else None
+
+
+def _render(template: Template, data: Mapping[str, Any]) -> str:
+    lines = _comment(t("mutation.header"))
+    for name, value in template.header().items():
+        lines += _field(name, value, (), read_only=name in ("action", "target"))
+    lines.append("spec:")
+    for name, value in data.items():
+        info = _info(template, name)
+        comments = [
+            *(t(info.comment).splitlines() if info else ()),
+            *template.notes.get(name, ()),
+        ]
+        read_only = bool(info and info.read_only) and template.action != CREATE
+        lines += [f"  {x}" for x in _field(name, value, comments, read_only=read_only)]
+    return "\n".join(lines) + "\n"
 
 
 def render_template(
@@ -172,14 +185,30 @@ def render_template(
     notes: Mapping[str, Sequence[str]] | None = None,
 ) -> Template:
     """The document to edit (MUT-01)."""
-    template = Template(kind, action, target, spec, "")
-    lines = _comment(t("mutation.header"))
-    for name, value in template.header().items():
-        read_only = name in ("action", "target")
-        lines += _field(name, value, (), read_only=read_only)
-    lines.append("spec:")
-    lines += [f"  {line}" for line in _render_spec(spec, notes or {}, creating=action == CREATE)]
-    return replace(template, text="\n".join(lines) + "\n")
+    template = Template(kind, action, target, spec, "", notes or {})
+    return replace(template, text=_render(template, spec_data(spec)))
+
+
+def render_request(template: Template, request: Request) -> str:
+    """The document for ``template`` with the wishes of ``request`` filled in (MUT-16).
+
+    What cannot be edited, and what the request does not mention, stays as it is now.
+    """
+    if template.action == CREATE:
+        return _render(template, request.spec)
+    current = spec_data(template.spec)
+    data = {}
+    for name in dict.fromkeys((*current, *request.spec)):
+        info = _info(template, name)
+        if name not in request.spec or (info is not None and info.read_only):
+            if name in current:
+                data[name] = current[name]
+            continue
+        value = request.spec[name]
+        # An empty container has no type in YAML.
+        empty = value == "" and isinstance(current.get(name), dict | list)
+        data[name] = type(current[name])() if empty else value
+    return _render(template, data)
 
 
 # --------------------------------------------------------------------------- parsing
@@ -231,6 +260,53 @@ def _plain(node: Any, path: Path = (), depth: int = 0) -> Any:
     if isinstance(node, str):
         return str(node)
     raise _UnsupportedError(path)  # an explicit tag such as !!binary
+
+
+@dataclass(frozen=True, slots=True)
+class Request:
+    """A change document from a file: what somebody wanted, whatever the state is now."""
+
+    kind: str
+    action: str
+    target_id: str
+    """Empty if the resource is to be created."""
+    account_id: str
+    region: str
+    spec: Mapping[str, Any]
+
+
+def read_request(text: str) -> Request:
+    """Read a stored change document without comparing it to anything (MUT-16, MUT-17)."""
+    root, problems = _load(strip_errors(text))
+    if root is None:
+        raise AppError("\n".join(problem.text() for problem in problems))
+
+    def fail(message: str, *path: str) -> AppError:
+        return AppError(locate(text, [Problem(t(message), path)])[0].text())
+
+    try:
+        data = _plain(root)
+    except _UnsupportedError as exc:
+        raise AppError(Problem(t("mutation.error.text"), exc.path).text()) from exc
+    if data.get("apiVersion") != API_VERSION:
+        raise AppError(t("mutation.error.version", version=API_VERSION))
+    target, spec = data.get("target"), data.get("spec") or {}
+    for name, value in (("target", target), ("spec", spec)):
+        if not isinstance(value, dict):
+            raise fail("mutation.error.mapping", name)
+    names = _NEW_TARGET_FIELDS if data.get("action") == CREATE else ("id", *_NEW_TARGET_FIELDS)
+    for path in (("kind",), ("action",), *(("target", name) for name in names)):
+        value = target.get(path[1]) if len(path) > 1 else data.get(path[0])
+        if not value or not isinstance(value, str):
+            raise fail("mutation.error.missing", *path)
+    return Request(
+        kind=data["kind"],
+        action=data["action"],
+        target_id=target["id"] if "id" in names else "",
+        account_id=target["account_id"],
+        region=target["region"],
+        spec=spec,
+    )
 
 
 def _header_problems(data: Mapping[str, Any], template: Template) -> Iterable[Problem]:

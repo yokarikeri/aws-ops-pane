@@ -12,6 +12,7 @@ from textual.app import App, SuspendNotSupported
 from textual.binding import Binding, BindingType
 from textual.worker import get_current_worker
 
+from aws_ops_pane.audit.record import ChangeRecord
 from aws_ops_pane.aws.context import AwsContext, LoginCommand, ProfileInfo
 from aws_ops_pane.config.startup import Startup
 from aws_ops_pane.config.state import AppState
@@ -21,9 +22,12 @@ from aws_ops_pane.core.graph import LoadStatus, ResourceGraph
 from aws_ops_pane.core.i18n import english, t
 from aws_ops_pane.core.model import Resource, ResourceKey
 from aws_ops_pane.core.mutator import CREATE, DELETE, UPDATE
+from aws_ops_pane.mutation.document import Request
 from aws_ops_pane.mutation.executor import Outcome
+from aws_ops_pane.mutation.service import ChangeService
 from aws_ops_pane.tui.change_flow import ChangeFlow
 from aws_ops_pane.tui.screens.dialogs import ConfirmScreen, HelpScreen, PickerItem, PickerScreen
+from aws_ops_pane.tui.screens.history import HistoryScreen
 from aws_ops_pane.tui.screens.main import MainScreen
 from aws_ops_pane.tui.services import Connection, Services
 from aws_ops_pane.tui.widgets.bars import described, key_label
@@ -32,7 +36,7 @@ from aws_ops_pane.views import all_views
 
 log = logging.getLogger(__name__)
 
-_MAIN_ONLY_ACTIONS = frozenset({"refresh", "pick_context", "help", "quit", "palette"})
+_MAIN_ONLY_ACTIONS = frozenset({"refresh", "pick_context", "history", "help", "quit", "palette"})
 
 _NOT_IN_PALETTE = frozenset({"palette", "back"})
 
@@ -45,6 +49,7 @@ class OpsPaneApp(App[None]):
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("ctrl+r", "refresh", "action.refresh", key_display="^R"),
         Binding("p", "pick_context", "action.context"),
+        Binding("h", "history", "action.history"),
         Binding("ctrl+p", "palette", "action.palette", key_display="^P"),
         Binding("question_mark", "help", "action.help", key_display="?"),
         Binding("q", "quit", "action.quit"),
@@ -285,12 +290,12 @@ class OpsPaneApp(App[None]):
             self.notify(reason, severity="warning", markup=False)
             return
         if event.action:
-            self._start_change(connection, graph, event.action, event)
+            self._start_change(connection, graph, event.action, event.type_id, event.key)
             return
 
         def chosen(action: str | None) -> None:
             if action is not None and connection is self._connection:
-                self._start_change(connection, graph, action, event)
+                self._start_change(connection, graph, action, event.type_id, event.key)
 
         items = [PickerItem(action, t(f"action.on.{action}")) for action in own]
         assert event.key is not None
@@ -302,11 +307,13 @@ class OpsPaneApp(App[None]):
         connection: Connection,
         graph: ResourceGraph,
         action: str,
-        event: MainScreen.ChangeRequested,
+        type_id: str,
+        key: ResourceKey | None,
+        request: Request | None = None,
     ) -> None:
         if not self._changing:
             self._changing = True
-            self._change(connection, graph, action, event.type_id, event.key)
+            self._change(connection, graph, action, type_id, key, request)
 
     @work(group="change")
     async def _change(
@@ -316,10 +323,11 @@ class OpsPaneApp(App[None]):
         action: str,
         type_id: str,
         key: ResourceKey | None,
+        request: Request | None,
     ) -> None:
         try:
             flow = ChangeFlow(self, self.services.changes(connection), graph)
-            outcome = await flow.run(action, type_id, key)
+            outcome = await flow.run(action, type_id, key, request)
             if outcome is not None:
                 self._show_changed(connection, outcome)
                 await flow.report(outcome)
@@ -357,6 +365,53 @@ class OpsPaneApp(App[None]):
         except AppError as exc:
             log.warning("cannot check for interrupted changes: %s", exc)
             self.notify(str(exc), severity="warning", timeout=10, markup=False)
+
+    # ------------------------------------------------------------------ history (TUI-16)
+
+    def action_history(self) -> None:
+        connection = self._connection
+        if connection is None:
+            return
+        changes = self.services.changes(connection)
+
+        def chosen(record: ChangeRecord | None) -> None:
+            if record is not None and connection is self._connection:
+                self._reuse(connection, changes, record)
+
+        self.push_screen(HistoryScreen(changes), chosen)
+
+    def _reuse(self, connection: Connection, changes: ChangeService, record: ChangeRecord) -> None:
+        """Ask for the same again, for this or another resource (MUT-16)."""
+        graph = self._main.graph
+        try:
+            if connection.context.read_only:
+                raise AppError(t("mutation.read_only_context"))
+            if graph is None:
+                raise AppError(t("status.loading"))
+            request = changes.recorded_request(record)
+        except AppError as exc:
+            self.notify(str(exc), severity="warning", markup=False)
+            return
+        if request.action == CREATE:
+            self._start_change(connection, graph, CREATE, request.kind, None, request)
+            return
+
+        def chosen(target: str | None) -> None:
+            if target is not None and connection is self._connection:
+                key = ResourceKey(request.kind, target)
+                self._start_change(connection, graph, request.action, key.type_id, key, request)
+
+        same = ResourceKey(request.kind, request.target_id)
+        others = [res.key for res in graph.resources(request.kind) if res.key != same]
+        others.sort(key=lambda key: graph.display_name(key).casefold())
+        keys = [same, *others] if graph.get(same) is not None else others
+        items = [
+            PickerItem(key.id, f"{graph.display_name(key)}  {key.id}{mark}")
+            for key in keys
+            for mark in (f"  ({t('history.same_target')})" if key == same else "",)
+        ]
+        title = t("picker.reuse", action=t(f"action.on.{request.action}"))
+        self.push_screen(PickerScreen(title, items), chosen)
 
     # ------------------------------------------------------------------ login
 

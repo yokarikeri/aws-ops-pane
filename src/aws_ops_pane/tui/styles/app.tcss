@@ -142,7 +142,12 @@
     padding: 1 2;
 }
 
-#preview-diff, #preview-plan {
+#history-table {
+    height: 1fr;
+}
+
+#preview-diff, #preview-plan, #record-overview, #record-operations, #record-diff,
+#record-request {
     height: auto;
     margin-bottom: 1;
 }

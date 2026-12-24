@@ -19,7 +19,7 @@ SRC = Path(__file__).parents[1] / "src" / "aws_ops_pane"
 LOCALES = SRC / "locales"
 PREFIXES = (
     "app|context|nav|view|col|rel|action|filter|table|detail|related|picker|dialog|help"
-    "|copy|status|error|auth|value|weekday|doctor|mutation|spec|org|audit|change"
+    "|copy|status|error|auth|value|weekday|doctor|mutation|spec|org|audit|change|history|cli"
 )
 KEY_PATTERN = re.compile(rf"^(?:{PREFIXES})\.[a-z0-9_.\-]+$")
 # Literals that look like keys but are not (Textual action names, file and document names).
@@ -37,6 +37,8 @@ DYNAMIC_PREFIXES = (
     "org.",
     "change.status.",
     "change.result.",
+    "history.col.",
+    "history.status.",
     "mutation.sg.",
     "mutation.instance.",
     "action.on.",

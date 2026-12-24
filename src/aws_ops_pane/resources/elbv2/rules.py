@@ -165,8 +165,9 @@ class RuleAction(Spec):
     def _check_fixed(self) -> None:
         if not re.match(r"^[245]\d\d$", self.status or ""):
             raise ValueError(t("mutation.rule.fixed_status"))
-        self._set(content_type=self.content_type or None, body=self.body or None)
-        if self.content_type and self.content_type not in _CONTENT_TYPES:
+        # AWS fills in the type as well, so leaving it out must mean the same.
+        self._set(content_type=self.content_type or _CONTENT_TYPES[0], body=self.body or None)
+        if self.content_type not in _CONTENT_TYPES:
             raise ValueError(t("mutation.rule.content_type", types=" | ".join(_CONTENT_TYPES)))
         if len((self.body or "").encode()) > _MAX_BODY:
             raise ValueError(t("mutation.rule.too_long", field="body", max=_MAX_BODY))

@@ -9,15 +9,17 @@ import boto3
 import pytest
 from moto import mock_aws
 from textual.pilot import Pilot
-from textual.widgets import Input, Static
+from textual.widgets import DataTable, Input, Static
 
 from aws_ops_pane import resources  # noqa: F401  (registers the adapters)
 from aws_ops_pane.audit.record import ChangeStatus
 from aws_ops_pane.config import paths
 from aws_ops_pane.config.settings import ProfileRule, Settings
 from aws_ops_pane.config.startup import Startup
+from aws_ops_pane.core.graph import ResourceGraph
 from aws_ops_pane.core.model import ResourceKey
 from aws_ops_pane.core.registry import registry
+from aws_ops_pane.mutation.document import check_document
 from aws_ops_pane.mutation.editor import Draft
 from aws_ops_pane.mutation.service import ChangeService
 from aws_ops_pane.tui.app import OpsPaneApp
@@ -29,6 +31,7 @@ from aws_ops_pane.tui.screens.change import (
 )
 from aws_ops_pane.tui.screens.detail import DetailScreen
 from aws_ops_pane.tui.screens.dialogs import ConfirmScreen, PickerScreen
+from aws_ops_pane.tui.screens.history import HistoryScreen, RecordScreen
 from aws_ops_pane.tui.services import AwsServices
 from aws_ops_pane.tui.widgets.bars import KeyHints
 from aws_ops_pane.tui.widgets.resource_table import ResourceTable
@@ -480,9 +483,6 @@ async def test_interrupted_change_is_offered_at_the_next_start(
         self._lock.release()
         raise PowerFailureError
 
-    from aws_ops_pane.core.graph import ResourceGraph
-    from aws_ops_pane.mutation.document import check_document
-
     services = world.app().services
     connection = services.connect(services.find_profile("dev"), TEST_REGION, read_only=False)
     changes, graph = services.changes(connection), ResourceGraph()
@@ -502,3 +502,82 @@ async def test_interrupted_change_is_offered_at_the_next_start(
         await pilot.press("y")
         await until(pilot, lambda: "Recorded in" in notes(app))
     assert git(world.audit, "log", "-1", "--format=%s").endswith("[interrupted]")
+
+
+@pytest.mark.parametrize("size", [(80, 24), (120, 40)])
+async def test_history_and_reuse(world: World, size: tuple[int, int]) -> None:
+    """TUI-16, AUD-14, MUT-16: the same again, for the same and for another resource."""
+    other = world.ec2.create_vpc(CidrBlock="10.1.0.0/16")["Vpc"]["VpcId"]
+    world.ec2.create_tags(Resources=[other], Tags=[{"Key": "Name", "Value": "second"}])
+    app = world.app()
+    world.edits = [GOOD, str, str]
+    async with app.run_test(size=size) as pilot:
+        await ready(app, pilot)
+        await pilot.press("h")
+        await until(pilot, lambda: "No changes have been recorded" in visible(app))
+        await pilot.press("escape", "e")
+        await until(pilot, shows(pilot, PreviewScreen))
+        await pilot.press("a")
+        await until(pilot, shows(pilot, ConfirmApplyScreen))
+        await pilot.press("y")
+        await until(pilot, idle(app))
+
+        await pilot.press("h")
+        await until(pilot, shows(pilot, HistoryScreen))
+        table = app.screen.query_one(DataTable)
+        await until(pilot, lambda: table.row_count == 1)
+        await until(pilot, lambda: "success" in visible(app))
+        assert world.vpc_id in visible(app)
+        assert "Reuse" in text_of(app.screen.query_one(KeyHints))
+        await pilot.press("slash", *"nothing")
+        await until(pilot, lambda: table.row_count == 0)
+        assert "No change matches" in visible(app)
+        await pilot.press("escape")
+        await until(pilot, lambda: table.row_count == 1)
+        await pilot.press("enter")
+        await until(pilot, shows(pilot, RecordScreen))
+        diff = text_of(app.screen.query_one("#record-diff", Static))
+        assert '-    "Name": "main"' in diff and '+    "Name": "prod"' in diff
+        assert "Name: prod" in text_of(app.screen.query_one("#record-request", Static))
+
+        await pilot.press("u")  # the same resource
+        await until(pilot, shows(pilot, PickerScreen))
+        assert "same as before" in visible(app)
+        await pilot.press("enter")
+        await until(pilot, lambda: "No change" in notes(app))
+        await until(pilot, idle(app))
+
+        await pilot.press("h")
+        await until(pilot, shows(pilot, HistoryScreen))
+        await until(pilot, lambda: app.screen.query_one(DataTable).row_count == 1)
+        await pilot.press("u")
+        await until(pilot, shows(pilot, PickerScreen))
+        await pilot.press(*"second", "enter")
+        await until(pilot, shows(pilot, PreviewScreen))  # saved as it was offered
+        assert "+  Name: prod" in visible(app) and other in visible(app)
+        await pilot.press("a")
+        await until(pilot, shows(pilot, ConfirmApplyScreen))
+        await pilot.press("y")
+        await until(pilot, idle(app))
+    (vpc,) = world.ec2.describe_vpcs(VpcIds=[other])["Vpcs"]
+    assert vpc["Tags"] == [{"Key": "Name", "Value": "prod"}]
+    assert world.drafts == []
+
+
+async def test_history_is_open_to_read_only_profiles(world: World) -> None:  # TUI-16, MUT-13
+    services = world.app().services
+    connection = services.connect(services.find_profile("dev"), TEST_REGION, read_only=False)
+    changes, graph = services.changes(connection), ResourceGraph()
+    template = changes.start(ResourceKey("ec2.vpc", world.vpc_id), "update", graph)
+    spec, _ = check_document(str(GOOD(template.text)), template)
+    assert spec is not None
+    changes.apply(changes.prepare(template, spec, template.text, graph), graph, lambda *_a: None)
+    app = world.app(read_only=True)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await ready(app, pilot)
+        await pilot.press("h")
+        await until(pilot, shows(pilot, HistoryScreen))
+        await until(pilot, lambda: app.screen.query_one(DataTable).row_count == 1)
+        await pilot.press("u")
+        await until(pilot, lambda: "Read-only" in notes(app))
+    assert world.seen == []

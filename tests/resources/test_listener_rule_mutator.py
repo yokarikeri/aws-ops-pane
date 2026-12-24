@@ -234,6 +234,11 @@ def test_wrong_conditions(conditions: list[dict[str, Any]], message: str) -> Non
         change(rule(), conditions=conditions)
 
 
+def test_the_type_of_a_fixed_response_has_a_default() -> None:
+    spec = RuleAction.model_validate({"type": "fixed-response", "status": "200"})
+    assert spec.api()["FixedResponseConfig"] == {"StatusCode": "200", "ContentType": "text/plain"}
+
+
 def test_unknown_names() -> None:
     action = {"type": "forward", "target_groups": [{"arn": "nope"}]}
     with pytest.raises(ValueError, match="nope"):

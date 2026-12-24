@@ -1,9 +1,12 @@
 """Where the record keeps its files (docs/specs/05-audit.md §3.1)."""
 
 import contextlib
+import difflib
 import hashlib
+import logging
 import re
 from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 from aws_ops_pane.audit.record import ChangeRecord, ChangeStatus, dump_record, parse_record
@@ -12,6 +15,8 @@ from aws_ops_pane.core.errors import AuditError
 from aws_ops_pane.core.i18n import t
 from aws_ops_pane.core.model import ResourceKey
 from aws_ops_pane.core.registry import AdapterRegistry
+
+log = logging.getLogger(__name__)
 
 LOCK_NAME = ".lock"
 _UNSAFE = re.compile(r"[^A-Za-z0-9._-]")
@@ -45,6 +50,15 @@ def write_atomically(path: Path, text: str) -> None:
     temporary = path.with_name(f"{path.name}.tmp")
     temporary.write_text(text, encoding="utf-8")
     temporary.replace(path)
+
+
+@dataclass(frozen=True, slots=True)
+class History:
+    records: list[ChangeRecord]
+    """Newest first."""
+    total: int
+    """How many there are, including those beyond the limit."""
+    unreadable: int = 0
 
 
 class AuditStore:
@@ -89,6 +103,38 @@ class AuditStore:
     def write_request(self, record: ChangeRecord, request: str) -> None:
         write_atomically(self.change_dir(record.change_id) / "request.yaml", request)
 
+    def read_request(self, record: ChangeRecord) -> str:
+        path = self.change_dir(record.change_id) / "request.yaml"
+        try:
+            return path.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise AuditError(t("audit.read_failed", message=str(exc))) from exc
+
+    def _snapshot_path(self, record: ChangeRecord, stage: str, key: ResourceKey) -> Path:
+        name = f"{safe_name(key.id)}.json"
+        return self.change_dir(record.change_id) / stage / key.type_id / name
+
+    def _snapshot(self, record: ChangeRecord, stage: str, key: ResourceKey) -> list[str]:
+        """Its lines; none if the resource did not exist at that stage."""
+        try:
+            path = self._snapshot_path(record, stage, key)
+            return path.read_text(encoding="utf-8").splitlines()
+        except FileNotFoundError:
+            return []
+        except OSError as exc:
+            raise AuditError(t("audit.read_failed", message=str(exc))) from exc
+
+    def diff(self, record: ChangeRecord) -> str:
+        """What the change did to every resource in its scope, as a unified diff (AUD-14)."""
+        if record.after != "captured":
+            return ""
+        lines: list[str] = []
+        for key in record.scope_keys:
+            before, after = (self._snapshot(record, stage, key) for stage in ("before", "after"))
+            names = f"before/{key}", f"after/{key}"
+            lines += difflib.unified_diff(before, after, *names, lineterm="")
+        return "\n".join(lines)
+
     def write_snapshots(
         self, record: ChangeRecord, stage: str, snapshots: Mapping[ResourceKey, str]
     ) -> None:
@@ -99,13 +145,24 @@ class AuditStore:
             if text is None:
                 state.unlink(missing_ok=True)
                 continue
-            name = f"{safe_name(key.id)}.json"
-            write_atomically(self.change_dir(record.change_id) / stage / key.type_id / name, text)
+            write_atomically(self._snapshot_path(record, stage, key), text)
             write_atomically(state, text)
 
     def records(self) -> Iterator[Path]:
         """Every ``change.yaml``, oldest first."""
         yield from sorted(self.directory.glob("changes/*/*/*/change.yaml"))
+
+    def history(self, limit: int) -> History:
+        """The latest changes (AUD-14). A damaged record does not hide the others."""
+        paths = list(self.records())[::-1]
+        found, unreadable = [], 0
+        for path in paths[:limit]:
+            try:
+                found.append(parse_record(path.read_text(encoding="utf-8"), str(path)))
+            except (AuditError, OSError, UnicodeDecodeError) as exc:
+                log.warning("cannot read %s: %s", path, exc)
+                unreadable += 1
+        return History(found, len(paths), unreadable)
 
     def pending(self) -> list[ChangeRecord]:
         """Changes that were begun but never completed."""

@@ -103,8 +103,8 @@ aws-ops-pane [--profile NAME] [--region REGION] [--read-only]
 aws-ops-pane doctor
 aws-ops-pane --version
 aws-ops-pane org {init,status,plan,apply,profiles}   (10-organization.md)
-aws-ops-pane plan  -f FILE          (Phase 04)
-aws-ops-pane apply -f FILE [--yes]  (Phase 04)
+aws-ops-pane plan  -f FILE          (04-mutation.md §3.8)
+aws-ops-pane apply -f FILE [--yes]  (04-mutation.md §3.8)
 ```
 
 - `--read-only` は設定の規則より優先し、変更機能を無効にする。逆方向 (設定で読み取り専用のプロファイルを引数で変更可能にする) はできない。

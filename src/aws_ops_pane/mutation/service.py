@@ -5,6 +5,7 @@ from pathlib import Path
 
 from aws_ops_pane.audit.record import ChangeRecord
 from aws_ops_pane.audit.recorder import Completion, Recorder
+from aws_ops_pane.audit.store import History
 from aws_ops_pane.aws.clients import ClientFactory
 from aws_ops_pane.aws.context import AwsContext
 from aws_ops_pane.config.editor import editor_command
@@ -13,13 +14,15 @@ from aws_ops_pane.core.errors import AppError
 from aws_ops_pane.core.graph import ResourceGraph
 from aws_ops_pane.core.i18n import t
 from aws_ops_pane.core.model import Resource, ResourceKey
-from aws_ops_pane.core.mutator import Spec
+from aws_ops_pane.core.mutator import CREATE, UPDATE, Spec
 from aws_ops_pane.core.registry import AdapterRegistry
 from aws_ops_pane.core.timefmt import now_utc
-from aws_ops_pane.mutation.document import Template
+from aws_ops_pane.mutation.document import Request, Template, read_request, render_request
 from aws_ops_pane.mutation.editor import Draft, run_editor
 from aws_ops_pane.mutation.executor import Executor, Outcome, Progress
 from aws_ops_pane.mutation.gates import Gate, Proposal
+
+HISTORY_LIMIT = 300
 
 
 class ChangeService:
@@ -79,6 +82,21 @@ class ChangeService:
         self._writable()
         return self._gate.start_create(type_id, near, graph)
 
+    def start_request(
+        self, request: Request, key: ResourceKey | None, graph: ResourceGraph
+    ) -> tuple[Template, str]:
+        """The template of the present state, and the document that asks for ``request``.
+
+        ``key`` may be another resource of the same type (MUT-16).
+        """
+        if request.action == CREATE:
+            template = self.start_create(request.kind, None, graph)
+        else:
+            assert key is not None and key.type_id == request.kind
+            template = self.start(key, request.action, graph)
+        editable = request.action in (CREATE, UPDATE)
+        return template, render_request(template, request) if editable else template.text
+
     def prepare(
         self, template: Template, desired: Spec, request: str, graph: ResourceGraph
     ) -> Proposal:
@@ -88,6 +106,21 @@ class ChangeService:
     def apply(self, proposal: Proposal, graph: ResourceGraph, progress: Progress) -> Outcome:
         self._writable()
         return self._executor.apply(proposal, graph, progress)
+
+    # ------------------------------------------------------------------ history (AUD-14)
+
+    def history(self) -> History:
+        return self._recorder.store.history(HISTORY_LIMIT)
+
+    def recorded_text(self, record: ChangeRecord) -> str:
+        """The document that was applied."""
+        return self._recorder.store.read_request(record)
+
+    def recorded_diff(self, record: ChangeRecord) -> str:
+        return self._recorder.store.diff(record)
+
+    def recorded_request(self, record: ChangeRecord) -> Request:
+        return read_request(self.recorded_text(record))
 
     # ------------------------------------------------------------------ recovery (AUD-08)
 

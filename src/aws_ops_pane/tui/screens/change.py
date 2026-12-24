@@ -11,7 +11,7 @@ from textual.containers import Vertical, VerticalScroll
 from textual.screen import ModalScreen, Screen
 from textual.widgets import Input, Static
 
-from aws_ops_pane.audit.record import OperationResult
+from aws_ops_pane.audit.record import ChangeRecord, OperationResult
 from aws_ops_pane.aws.context import AwsContext
 from aws_ops_pane.core.i18n import t
 from aws_ops_pane.core.mutator import CREATE, UPDATE
@@ -29,7 +29,7 @@ _PRECHECKS = {
     Precheck.POLICY_DENIED: ("POLICY DENIED", "bold yellow"),
     Precheck.FAILED: ("FAILED", "bold red"),
 }
-_RESULT_STYLES = {
+RESULT_STYLES = {
     OperationResult.SUCCESS: "green",
     OperationResult.FAILED: "bold red",
     OperationResult.UNKNOWN: "bold yellow",
@@ -75,7 +75,7 @@ class ProblemsScreen(ModalScreen[bool]):
         self.dismiss(value)
 
 
-def _diff_text(diff: str) -> Text:
+def diff_text(diff: str) -> Text:
     text = Text()
     for line in diff.splitlines():
         text.append(f"{line}\n", _DIFF_STYLES.get(line[:1], ""))
@@ -121,7 +121,7 @@ class PreviewScreen(Screen[Literal["apply", "edit"] | None]):
             for warning in proposal.warnings:
                 yield Static(f"⚠ {warning}", classes="preview-warning", markup=False)
             if proposal.diff:
-                yield Static(_diff_text(proposal.diff), id="preview-diff")
+                yield Static(diff_text(proposal.diff), id="preview-diff")
             count = len(proposal.operations)
             yield Static(t("change.plan", count=count), classes="detail-table-title", markup=False)
             yield Static(_plan_table(proposal), id="preview-plan")
@@ -233,6 +233,21 @@ class ConfirmApplyScreen(ModalScreen[bool]):
         self.dismiss(value)
 
 
+def results_table(record: ChangeRecord) -> Table:
+    """What became of every operation."""
+    table = Table(show_header=False, box=None, padding=(0, 2, 0, 0))
+    table.add_column(justify="right", no_wrap=True)
+    table.add_column(no_wrap=True)
+    table.add_column(overflow="fold", ratio=1)
+    for item in record.operations:
+        what = Text(f"{item.service}:{item.api}")
+        if item.error:
+            what.append(f"\n{item.error}", "red")
+        result = Text(t(f"change.result.{item.result}"), RESULT_STYLES.get(item.result, "dim"))
+        table.add_row(f"{item.index}.", result, what)
+    return table
+
+
 class ResultScreen(ModalScreen[None]):
     """What was done, what failed, what was not tried (MUT-11)."""
 
@@ -246,21 +261,11 @@ class ResultScreen(ModalScreen[None]):
 
     def compose(self) -> ComposeResult:
         outcome = self._outcome
-        table = Table(show_header=False, box=None, padding=(0, 2, 0, 0))
-        table.add_column(justify="right", no_wrap=True)
-        table.add_column(no_wrap=True)
-        table.add_column(overflow="fold", ratio=1)
-        for item in outcome.record.operations:
-            what = Text(f"{item.service}:{item.api}")
-            if item.error:
-                what.append(f"\n{item.error}", "red")
-            result = Text(t(f"change.result.{item.result}"), _RESULT_STYLES.get(item.result, "dim"))
-            table.add_row(f"{item.index}.", result, what)
         with Vertical(classes="dialog"):
             title = t(f"change.status.{outcome.status}")
             yield Static(title, id="result-title", classes="dialog-title", markup=False)
             with VerticalScroll(classes="dialog-scroll"):
-                yield Static(table, id="result-operations")
+                yield Static(results_table(outcome.record), id="result-operations")
                 for warning in outcome.warnings:
                     yield Static(f"⚠ {warning}", classes="preview-warning", markup=False)
             yield Static(t("help.hint"), classes="dialog-hint", markup=False)
