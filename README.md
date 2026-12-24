@@ -59,7 +59,7 @@ mise run run -- --profile <name> --region ap-northeast-1
 
 ### 変更する
 
-1. 一覧か詳細で `e` を押すと、現在の状態が YAML でエディタ (`$VISUAL`、`$EDITOR`、`vi` の順) に開く。VS Code は `EDITOR="code --wait"` とする。
+1. 一覧か詳細で `e` を押すと、現在の状態が YAML でエディタ (`$VISUAL`、`$EDITOR`、`vi` の順) に開く。VS Code は `VISUAL="code --wait"` か、設定の `editor.command` で指定する (`$VISUAL` があると `$EDITOR` は使われない)。どれが使われるかは `aws-ops-pane doctor` で分かる。
 2. 保存して閉じると、内容を検証し、差分と実行する API を表示する。誤りがあれば、その位置を示して再編集できる。
 3. `a` で最終確認に進む。`profile_rules` で `protected = true` にしたプロファイルでは、対象の ID の入力が要る。
 4. 適用の前後の状態が、記録用の Git リポジトリ (既定は `~/.local/share/aws-ops-pane/audit`、`--audit-dir` で変更) に 1 回ずつコミットされる。push はしない。

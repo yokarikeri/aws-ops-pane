@@ -49,7 +49,7 @@ def test_versions_editor_and_clipboard(tmp_path: Path) -> None:
         installed="git code xclip",
     )
     assert found["git"].level is Level.OK and found["git"].detail.startswith("git version")
-    assert found["editor"].detail == "/bin/code --wait"
+    assert found["editor"].detail == "/bin/code --wait ($EDITOR)"
     assert found["clipboard"].detail == "xclip"
     assert found["AWS profiles"] == Finding(Level.OK, "AWS profiles", "1")
 
@@ -57,8 +57,14 @@ def test_versions_editor_and_clipboard(tmp_path: Path) -> None:
 def test_config_choices_are_honoured(tmp_path: Path) -> None:
     config = '[editor]\ncommand = "hx"\n[ui]\nclipboard = "command"\n'
     found = _find(tmp_path, config, {"EDITOR": "vi"}, "hx")
-    assert found["editor"].detail == "/bin/hx"
+    assert found["editor"].detail == "/bin/hx (editor.command)"
     assert found["clipboard"].level is Level.PROBLEM
+
+
+def test_visual_wins_over_editor(tmp_path: Path) -> None:  # MUT-03
+    environ = {"VISUAL": "vim", "EDITOR": "code --wait"}
+    found = _find(tmp_path, environ=environ, installed="vim code")
+    assert found["editor"].detail == "/bin/vim ($VISUAL)"
 
 
 def test_broken_config_does_not_stop_the_other_checks(tmp_path: Path) -> None:

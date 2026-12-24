@@ -233,7 +233,7 @@ aws elbv2 create-target-group --name aop-verify-edit --protocol HTTP --port 80 -
 | 6 | ターゲットグループ `aop-verify-edit` の `targets` に `id: 10.80.0.10` を足し、次に消す | `POLICY OK` か `PARAMS OK` と出て、登録・解除される |
 | 7 | 設定の `profile_rules` で `protected = true` にして 1 を行う | ID を入力するまで適用できない |
 | 8 | `--read-only` で起動して `e` | 編集できず、理由が出る |
-| 9 | `EDITOR="code --wait"` で 1 を行う | VS Code でタブを閉じるまで待ち、閉じると検証へ進む |
+| 9 | `VISUAL="code --wait"` で 1 を行う (`$VISUAL` は `$EDITOR` より優先される) | VS Code でタブを閉じるまで待ち、閉じると検証へ進む |
 
 終わったら、足したタグを消し、次を実行する。
 

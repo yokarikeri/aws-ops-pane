@@ -9,7 +9,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from aws_ops_pane.aws.context import list_profiles
-from aws_ops_pane.config.editor import editor_command, missing_wait_flag
+from aws_ops_pane.config.editor import editor_command, editor_source, missing_wait_flag
 from aws_ops_pane.config.settings import Settings, load_settings
 from aws_ops_pane.core.errors import AppError, ConfigError
 from aws_ops_pane.core.i18n import t
@@ -63,7 +63,9 @@ def _editor(settings: Settings, environ: Mapping[str, str], which: Which) -> Fin
     flag = missing_wait_flag(command)
     if flag is not None:
         return Finding(Level.PROBLEM, subject, t("doctor.editor_wait", name=command[0], flag=flag))
-    return Finding(Level.OK, subject, " ".join([path, *command[1:]]))
+    source = editor_source(settings, environ)
+    detail = " ".join([path, *command[1:]])
+    return Finding(Level.OK, subject, f"{detail} ({source})" if source else detail)
 
 
 def _clipboard(settings: Settings, environ: Mapping[str, str], which: Which) -> Finding:
