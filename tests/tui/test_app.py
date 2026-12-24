@@ -88,7 +88,7 @@ async def test_start_connects_loads_and_shows_the_first_view() -> None:  # TUI-0
         assert prompts[0] == "Network"
         assert prompts[1].split() == ["VPCs", "2"] and prompts[2].split() == ["Subnets", "3"]
         hints = static_text(app, "#key-hints")
-        assert "/ Filter" in hints and "^R Refresh" in hints
+        assert "/ Filter" in hints and "e Edit" in hints
         assert services.state.last_context.profile == "dev"  # CFG-04
         assert services.state.last_context.region == "ap-northeast-1"
 

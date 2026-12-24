@@ -4,6 +4,7 @@ import os
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Protocol
 
 from aws_ops_pane.aws import context as aws_context
@@ -16,6 +17,7 @@ from aws_ops_pane.config.state import AppState, load_state, save_state
 from aws_ops_pane.core.graph import ResourceGraph
 from aws_ops_pane.core.model import Resource
 from aws_ops_pane.core.registry import AdapterRegistry
+from aws_ops_pane.mutation.service import ChangeService
 from aws_ops_pane.tui import clipboard
 
 
@@ -52,6 +54,8 @@ class Services(Protocol):
 
     def enrich(self, connection: Connection, res: Resource) -> dict[str, Any]: ...
 
+    def changes(self, connection: Connection) -> ChangeService: ...
+
     def login_command(self, profile: ProfileInfo) -> LoginCommand | None: ...
 
     def run_login(self, command: LoginCommand) -> int: ...
@@ -68,8 +72,11 @@ class Services(Protocol):
 class AwsServices:
     """The real implementation, backed by boto3 and the user's files."""
 
-    def __init__(self, settings: Settings, registry: AdapterRegistry) -> None:
+    def __init__(
+        self, settings: Settings, registry: AdapterRegistry, audit_dir: Path | None = None
+    ) -> None:
         self._settings = settings
+        self._audit_dir = audit_dir or settings.audit.resolved_dir()
         self._registry = registry
 
     @property
@@ -117,6 +124,19 @@ class AwsServices:
         if connection.clients is None or adapter is None:
             raise ValueError("nothing to load the details from")
         return enrich(adapter, connection.clients, connection.context, res)
+
+    def changes(self, connection: Connection) -> ChangeService:
+        if connection.clients is None:
+            raise ValueError("connection has no clients")
+        return ChangeService(
+            self._registry,
+            connection.clients,
+            connection.context,
+            self._settings,
+            audit_dir=self._audit_dir,
+            drafts_dir=paths.drafts_dir(),
+            environ=os.environ,
+        )
 
     def login_command(self, profile: ProfileInfo) -> LoginCommand | None:
         return aws_context.login_command(profile, self._settings)

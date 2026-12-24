@@ -25,7 +25,13 @@ from aws_ops_pane.tui import markdown
 from aws_ops_pane.tui.nav import NavStack, RelatedFilter, ViewState
 from aws_ops_pane.tui.rows import Row, build_rows, filter_rows, sort_rows, visible_columns
 from aws_ops_pane.tui.screens.columns import ColumnsScreen, search_text
-from aws_ops_pane.tui.screens.detail import DetailScreen, EnrichFn, JumpRequest, resource_json
+from aws_ops_pane.tui.screens.detail import (
+    DetailScreen,
+    EditRequest,
+    EnrichFn,
+    JumpRequest,
+    resource_json,
+)
 from aws_ops_pane.tui.screens.dialogs import PickerItem, PickerScreen
 from aws_ops_pane.tui.widgets.bars import ContextBar, KeyHints
 from aws_ops_pane.tui.widgets.resource_table import SORT_MARK, ResourceTable
@@ -43,6 +49,7 @@ class MainScreen(Screen[None]):
         Binding("slash", "filter", "action.filter", key_display="/"),
         Binding("enter", "detail", "action.detail", key_display="Enter"),
         Binding("r", "related", "action.related"),
+        Binding("e", "edit", "action.edit"),
         Binding("escape", "back", "action.back", key_display="Esc"),
         Binding("y", "copy", "action.copy"),
         Binding("s", "sort", "action.sort"),
@@ -62,6 +69,11 @@ class MainScreen(Screen[None]):
         def __init__(self, text: str) -> None:
             super().__init__()
             self.text = text
+
+    class EditRequested(Message):
+        def __init__(self, key: ResourceKey) -> None:
+            super().__init__()
+            self.key = key
 
     class ViewPrefsChanged(Message):
         """The user chose other columns or another order for a view."""
@@ -170,6 +182,10 @@ class MainScreen(Screen[None]):
     @property
     def graph(self) -> ResourceGraph | None:
         return self._graph
+
+    @property
+    def is_loading(self) -> bool:
+        return self._loading
 
     def set_context(self, context: AwsContext | None) -> None:
         self._aws_context = context
@@ -505,9 +521,17 @@ class MainScreen(Screen[None]):
         )
         self.app.push_screen(screen, self._on_detail_closed)
 
-    def _on_detail_closed(self, request: JumpRequest | None) -> None:
-        if request is not None:
+    def _on_detail_closed(self, request: JumpRequest | EditRequest | None) -> None:
+        if isinstance(request, EditRequest):
+            self.post_message(self.EditRequested(request.key))
+        elif request is not None:
             self.jump(request)
+
+    def action_edit(self) -> None:
+        """Change the selected resource in the editor (TUI-15)."""
+        key = self.query_one(ResourceTable).current_key
+        if key is not None:
+            self.post_message(self.EditRequested(key))
 
     def action_related(self) -> None:
         key = self.query_one(ResourceTable).current_key

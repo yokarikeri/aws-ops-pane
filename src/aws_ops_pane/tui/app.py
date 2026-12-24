@@ -19,7 +19,9 @@ from aws_ops_pane.core import i18n, timefmt
 from aws_ops_pane.core.errors import AppError, AuthExpiredError, LoadCancelledError
 from aws_ops_pane.core.graph import LoadStatus, ResourceGraph
 from aws_ops_pane.core.i18n import english, t
-from aws_ops_pane.core.model import Resource
+from aws_ops_pane.core.model import Resource, ResourceKey
+from aws_ops_pane.mutation.executor import Outcome
+from aws_ops_pane.tui.change_flow import ChangeFlow
 from aws_ops_pane.tui.screens.dialogs import ConfirmScreen, HelpScreen, PickerItem, PickerScreen
 from aws_ops_pane.tui.screens.main import MainScreen
 from aws_ops_pane.tui.services import Connection, Services
@@ -59,6 +61,8 @@ class OpsPaneApp(App[None]):
         self._last_load: tuple[AwsContext, ResourceGraph] | None = None
         """The last complete graph, whose global types survive a region switch."""
         self._generation = 0
+        self._changing = False
+        self._declined_recoveries: set[str] = set()
 
     # ------------------------------------------------------------------ lifecycle
 
@@ -155,6 +159,7 @@ class OpsPaneApp(App[None]):
             ):
                 previous = graph
         self._load(connection, generation, previous)
+        self._recover(connection)
 
     def _update_state(self, change: Callable[[AppState], None]) -> None:
         """Read, change and write the state file. Failing to save is not fatal (CFG-04)."""
@@ -256,6 +261,68 @@ class OpsPaneApp(App[None]):
             return
         self._main.begin_load()
         self._load(self._connection, self._generation)
+
+    # ------------------------------------------------------------------ changes (TUI-15)
+
+    def on_main_screen_edit_requested(self, event: MainScreen.EditRequested) -> None:
+        connection, graph = self._connection, self._main.graph
+        if connection is None or graph is None or self._changing:
+            return
+        adapter = self.services.registry.get(event.key.type_id)
+        reason = None
+        if connection.context.read_only:
+            reason = t("mutation.read_only_context")
+        elif adapter is None or adapter.mutator is None:
+            title = t(adapter.title) if adapter is not None else event.key.type_id
+            reason = t("mutation.unsupported", type=title)
+        if reason is not None:
+            self.notify(reason, severity="warning", markup=False)
+            return
+        self._changing = True
+        self._change(connection, graph, event.key)
+
+    @work(group="change")
+    async def _change(self, connection: Connection, graph: ResourceGraph, key: ResourceKey) -> None:
+        try:
+            flow = ChangeFlow(self, self.services.changes(connection), graph)
+            outcome = await flow.update(key)
+            if outcome is not None:
+                self._show_changed(connection, outcome)
+                await flow.report(outcome)
+        except AuthExpiredError:
+            self._session_expired_while_loading(connection, self._generation)
+        except AppError as exc:
+            log.warning("change failed: %s", exc)
+            self.notify(
+                str(exc), title=t("change.not_applied"), severity="error", timeout=15, markup=False
+            )
+        finally:
+            self._changing = False
+
+    def _show_changed(self, connection: Connection, outcome: Outcome) -> None:
+        """Put the state after the change into the graph, or reload if that is not safe."""
+        graph = self._main.graph
+        if connection is not self._connection or graph is None:
+            return
+        if outcome.after is None or self._main.is_loading:
+            self.action_refresh()  # a load that is under way may have read the old state
+            return
+        keys, found = outcome.record.scope_keys, outcome.after.values()
+        self._loaded(
+            graph.patched(keys, found, self.services.registry.relations_for),
+            connection.context,
+            self._generation,
+        )
+
+    @work(group="recovery", exclusive=True)
+    async def _recover(self, connection: Connection) -> None:
+        """Changes that a crash left without a result (AUD-08)."""
+        try:
+            changes = self.services.changes(connection)
+            await ChangeFlow(self, changes, ResourceGraph()).recover(self._declined_recoveries)
+        except AppError as exc:
+            log.warning("cannot check for interrupted changes: %s", exc)
+            self.notify(str(exc), severity="warning", timeout=10, markup=False)
 
     # ------------------------------------------------------------------ login
 

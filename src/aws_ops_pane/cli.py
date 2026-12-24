@@ -104,7 +104,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     from aws_ops_pane.tui.runner import run
     from aws_ops_pane.tui.services import AwsServices
 
-    return run(OpsPaneApp(AwsServices(settings, registry), startup))
+    audit_dir = Path(args.audit_dir).expanduser() if args.audit_dir else None
+    return run(OpsPaneApp(AwsServices(settings, registry, audit_dir), startup))
 
 
 if __name__ == "__main__":

@@ -135,9 +135,36 @@
     border: none;
 }
 
+/* Preview of a change */
+
+#preview {
+    height: 1fr;
+    padding: 1 2;
+}
+
+#preview-diff, #preview-plan {
+    height: auto;
+    margin-bottom: 1;
+}
+
+#preview .detail-table-title {
+    padding: 0;
+}
+
+.preview-warning {
+    height: auto;
+    margin-bottom: 1;
+    color: $text-warning;
+}
+
+#preview-note {
+    height: auto;
+    color: $text-muted;
+}
+
 /* Dialogs */
 
-PickerScreen, ConfirmScreen, HelpScreen {
+PickerScreen, ConfirmScreen, HelpScreen, BusyScreen, ProblemsScreen, ConfirmApplyScreen, ResultScreen {
     align: center middle;
 }
 
@@ -159,6 +186,15 @@ PickerScreen, ConfirmScreen, HelpScreen {
 .dialog-hint {
     margin-top: 1;
     color: $text-muted;
+}
+
+.dialog-scroll {
+    height: auto;
+    max-height: 50vh;  /* leaves room for the title and the hint in 24 lines */
+}
+
+#confirm-prompt {
+    margin-top: 1;
 }
 
 #picker-list, #columns-list {

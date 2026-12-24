@@ -1,20 +1,23 @@
 """A fake ``Services`` so screens can be driven without AWS."""
 
 from collections.abc import Callable
-from typing import Any
+from pathlib import Path
+from typing import Any, cast
 
 from textual.widgets import Static
 
 from aws_ops_pane.aws import context as aws_context
+from aws_ops_pane.aws.clients import ClientFactory
 from aws_ops_pane.aws.context import AwsContext, LoginCommand, ProfileInfo, ProfileKind
 from aws_ops_pane.aws.fetcher import StatusCallback
-from aws_ops_pane.config.settings import Settings
+from aws_ops_pane.config.settings import AuditSettings, Settings
 from aws_ops_pane.config.startup import Startup
 from aws_ops_pane.config.state import AppState
 from aws_ops_pane.core.errors import AppError, AuthExpiredError, CredentialsError
 from aws_ops_pane.core.graph import LoadState, LoadStatus, ResourceGraph
 from aws_ops_pane.core.model import Resource
 from aws_ops_pane.core.registry import AdapterRegistry
+from aws_ops_pane.mutation.service import ChangeService
 from aws_ops_pane.tui.app import OpsPaneApp
 from aws_ops_pane.tui.services import Connection
 from tests.helpers import network_graph, network_registry
@@ -117,6 +120,18 @@ class FakeServices:
         if self.enrich_error is not None:
             raise self.enrich_error
         return {"Note": f"details of {res.key.id}"}
+
+    def changes(self, connection: Connection) -> ChangeService:
+        """Enough to find that nothing was interrupted. Changes are tested with moto."""
+        return ChangeService(
+            self._registry,
+            cast(ClientFactory, None),
+            connection.context,
+            Settings(audit=AuditSettings(enabled=False)),
+            audit_dir=Path("unused"),
+            drafts_dir=Path("unused"),
+            environ={},
+        )
 
     def login_command(self, profile: ProfileInfo) -> LoginCommand | None:
         return aws_context.login_command(profile, self._settings)

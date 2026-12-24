@@ -21,6 +21,7 @@ _HINT_RANK = (
     "filter",
     "detail",
     "related",
+    "edit",
     "toggle_sidebar",
     "pick_context",
     "palette",

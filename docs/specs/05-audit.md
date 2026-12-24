@@ -140,6 +140,7 @@ Operations: 2 (ec2:AuthorizeSecurityGroupIngress, ec2:CreateTags)
 
 起動時に `changes/` から `status: pending` の記録を探す。見つかったら通知し、利用者が選ぶと次を行う。
 
+0. 接続のたびに `pending` を探し、見つかったら、現在の状態で完結するかを尋ねる。断ると、その起動中は再び尋ねない。
 1. `scope` のリソースを現在のコンテキストで再取得する (アカウントかリージョンが記録と違えば行わず、切り替えを促す)。
 2. `after/` と `state/` を書き、`status: interrupted` に更新してコミットする。
 
