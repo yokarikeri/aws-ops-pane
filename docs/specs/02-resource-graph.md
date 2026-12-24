@@ -80,7 +80,7 @@ class ResourceAdapter(ABC):
 | 追加するもの | 用途 | フェーズ |
 | --- | --- | --- |
 | `fetch_ids(ctx, ids)` | 変更の前後と部分更新 (RES-10) | 03 |
-| `volatile_paths` / `set_like_paths` | 正規化 JSON の規則 (RES-11) | 03 |
+| `volatile_paths` / `set_like_paths` / `snapshot()` | 正規化 JSON の規則 (RES-11) | 03 |
 | `mutator` | 変更定義 ([04-mutation.md](04-mutation.md)) | 03 |
 
 - `FetchContext` は `core` に置くプロトコルで、`client(service)`、`region`、`account_id`、それまでに取得済みのリソース (`loaded(type_id)`) を持つ。実体は `aws` 層にある。
@@ -152,7 +152,7 @@ class ResourceGraph:
 
 内部は 3 つの索引を持つ: 種別 → ID → リソース、キー → 順方向の `Ref`、キー → 逆方向の `Ref`。リンクは全段階の取得後に 1 回行う。双方の種別が互いを参照する関係 (インスタンスと ENI など) では、順方向と逆方向で同じ相手が得られるので、`refs()` は同じ名前・同じ相手の参照を 1 つにまとめる。参照先の種別が未登録、または実体が無い場合、`Ref.resolved` を偽にして保持する (RES-05)。
 
-変更後の部分更新 (`upsert` / `remove`、RES-10) は Phase 03 で足す。対象のリンクだけを組み直す。
+変更後の部分更新 (RES-10) は `patched(keys, resources, relations_for)` で行う。`keys` を `resources` で置き換えた新しいグラフを返し (`resources` に無いキーは削除)、元のグラフは変えない。UI は読み取り中のグラフを書き換えられることなく、できあがったものに差し替えられる。リンクは全体を組み直す。関数形式のリレーションは他のリソースにも依存するので部分的な組み直しは誤りやすく、全体でも 500 件で約 0.1 秒で済む。
 
 `LoadStatus` は `state` (`pending` / `loading` / `ok` / `denied` / `error`)、`message`、`count`、`fetched_at` を持つ。
 
@@ -172,9 +172,10 @@ class ResourceGraph:
 
 監査とハッシュ計算に使う。
 
-- `ResponseMetadata` と `volatile_paths` の項目を除く。
+- 形は `{"id", "properties", "tags", "type"}`。`properties` はアダプタの `snapshot(res)` (既定は `raw`)、`tags` は `Resource.tags`。ELBv2 のようにタグを別の API で得る種別があるので、`raw` ではなく `Resource.tags` を使い、`properties` の最上位の `Tags` と `TagSet` は除く。
+- `volatile_paths` の項目を除く。リストの各要素は `[]` で表す (例: `IpPermissions[].IpRanges`)。
 - キーを辞書順に並べる。
-- `set_like_paths` のリストを、要素の正規化 JSON 文字列の順に並べる。タグは `Key` 順。
+- `set_like_paths` のリストを、要素の正規化 JSON 文字列の順に並べる。内側のリストから先に並べる。
 - `datetime` は UTC の ISO 8601 (`2026-11-16T02:15:00Z`)。
 - 出力は UTF-8、インデント 2、`ensure_ascii=False`、末尾に改行。
 
@@ -203,7 +204,7 @@ ViewDef(
 
 | 対象 | 層 |
 | --- | --- |
-| グラフの索引、双方向リレーション、未解決参照、`upsert` / `remove` | 単体 |
+| グラフの索引、双方向リレーション、未解決参照、`patched()` | 単体 |
 | JMESPath と関数形式の列・リレーション | 単体 |
 | 位相整列、段階実行、失敗の隔離、依存先失敗の伝播 | 単体 (偽のアダプタ) |
 | 正規化の安定性 (入力の順序を変えても同じ出力) | 単体 |

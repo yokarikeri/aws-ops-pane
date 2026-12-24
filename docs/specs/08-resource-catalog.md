@@ -94,7 +94,7 @@ EC2 の応答の多くには ARN が無いため、`arn:<パーティション>:
 | 列 | **Name**、**Protocol**、**Port**、**ターゲットタイプ**、**健全 / 全体**、**VPC**、ヘルスチェック (要約)、ロードバランサー、ARN、Tags |
 | 詳細 | ターゲットの表 (ID、ポート、AZ、健全性、理由) |
 | リレーション | `vpc`。`load_balancers` (`LoadBalancerArns[]`)。`target_instances` → `ec2.instance` (ターゲットタイプが instance のとき)。`target_enis` → `ec2.network-interface` (関数: ターゲットタイプが ip のとき、同じ VPC でプライベート IP が一致する ENI)。`target_load_balancers` → `elbv2.load-balancer` (ターゲットタイプが alb のとき) |
-| 備考 | 健全性の応答は `TargetHealthDescriptions` として `raw` に付与する。健全性は変化しやすいため、正規化 JSON から除く (`volatile_paths`)。登録ターゲットの一覧は含める |
+| 備考 | 健全性の応答は `TargetHealthDescriptions` として `raw` に付与する。健全性は変化しやすいため、正規化 JSON から除く。登録ターゲットの一覧は含め、解除中のものは除く (§4.1) |
 
 #### `ec2.security-group` — セキュリティグループ
 
@@ -209,6 +209,59 @@ EC2 の応答の多くには ARN が無いため、`arn:<パーティション>:
 | `iam.role` | 03 | — | — | — | — |
 
 対応しない操作 (VPC やインスタンスの作成・削除など) は、IaC で管理すべき範囲と考える。要望が出たらバックログで検討する。
+
+### 4.1 `spec` の確定形 (Phase 03)
+
+どの種別でも、書いてある一覧が「あるべき状態のすべて」になる。一覧から消したものは削除される。並び順に意味は無い。
+
+#### タグ (`tags`)
+
+```yaml
+tags:
+  Name: web-sg
+  Port: 443        # 引用符は不要。値はすべて文字列として読む
+```
+
+- キーは 1 - 128 文字、値は 0 - 256 文字、`aws:` で始まるものを除いて 50 個まで。
+- `aws:` で始まるタグは AWS が管理し、利用者は変更できない。`tags` には出さず、コメントで見せる。利用者が `aws:` で始まるキーを足したらエラーにする。
+- 値の変更は上書き (`CreateTags` など) で行い、先に削除しない。
+
+#### セキュリティグループのルール (`ingress` / `egress`)
+
+```yaml
+ingress:
+  - protocol: tcp            # tcp | udp | icmp | icmpv6 | all | プロトコル番号
+    ports: 443               # 443 | 8000-8080 | all
+    source: 0.0.0.0/0        # CIDR | sg-… | pl-… | <アカウント ID>/sg-…
+    description: HTTPS
+  - protocol: icmp
+    ports: type 3 code 4     # type <n> | type <n> code <n> | all
+    source: sg-0123456789abcdef0
+egress:
+  - protocol: all
+    ports: all
+    destination: 0.0.0.0/0
+```
+
+- 1 ルール 1 送信元 (アウトバウンドは `destination`)。AWS の応答で 1 つの許可に複数の送信元があれば、行を分ける。値の書き方は詳細画面のルールの表と同じにする。
+- `protocol`、`ports`、送信元の 3 つが同じなら同じルールとみなす。これらを変えると、新しいルールの追加と古いルールの削除になる。`description` だけの違いは、説明の更新になる。
+- 比べる前に正規形にする。TCP と UDP の `0-65535` は `all`、`443-443` は `443`、IPv6 の CIDR は短縮形。
+- 次はエラーにする: 同じ向きに同じルールが 2 つある、CIDR のホスト部が 0 でない (`10.0.0.5/16`。正しい形を示す)、`all` とプロトコル番号のルールで `ports` が `all` 以外、範囲の始まりが終わりより大きい。
+- 接続を切らさないため、追加してから削除する。
+- 削除には、応答にあった元の許可をそのまま使う。正規形から組み立て直すと、AWS 側の表記と一致しないことがあるため。
+
+#### ターゲット (`targets`)
+
+```yaml
+targets:
+  - id: i-0123456789abcdef0  # インスタンス ID | IP アドレス | ARN (alb、lambda)
+    port: 80                 # 省略するとターゲットグループのポート
+    availability_zone: all   # VPC の外の IP アドレスのときだけ
+```
+
+- `id` と `port` が同じなら同じターゲットとみなす。同じターゲットの `availability_zone` だけの変更はエラーにする (解除と登録に分けて行う)。
+- 解除中 (`draining`) のターゲットは、登録されていないものとして扱う。一覧に出さず、正規化 JSON にも含めない。
+- 登録してから解除する。
 
 ## 5. テスト観点
 

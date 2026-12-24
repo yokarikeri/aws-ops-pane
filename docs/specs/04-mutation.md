@@ -47,13 +47,13 @@ spec:
   vpc_id: vpc-0abc1234              # [READ-ONLY]
   ingress:
     - protocol: tcp                 # tcp | udp | icmp | icmpv6 | all
-      ports: "443"                  # "443" | "8000-8080" | "all"
-      source: 0.0.0.0/0             # CIDR | sg-… | pl-…
+      ports: 443                    # 443 | 8000-8080 | all
+      source: 0.0.0.0/0             # CIDR | sg-… | pl-… | <account>/sg-…
       description: HTTPS from anywhere
   egress:
     - protocol: all
       ports: all
-      source: 0.0.0.0/0
+      destination: 0.0.0.0/0
   tags:
     Name: web-sg
 ```
@@ -63,7 +63,9 @@ spec:
 - `action` は `create` / `update` / `delete`、および種別固有のアクション (`start`、`stop` など)。
 - `create` では `target.id` と `fingerprint` を持たない。
 - コメントと項目の説明は i18n カタログから引く ([06-i18n-timezone.md](06-i18n-timezone.md))。
-- 上の `spec` の形は例。種別ごとの確定形は、そのミューテータを作るフェーズでリソースカタログに書く。
+- 種別ごとの `spec` の確定形は[リソースカタログ §4.1](08-resource-catalog.md) に書く。
+- **YAML のスカラーは、すべて文字列として読む。** 型の変換は Pydantic が行う。YAML の型推論に任せると、`443` が数値、`on` が真偽値、`012345678901` が 8 進数になり、タグの値が書いたとおりにならない。値が無い項目 (`description:`) は空文字列とする。
+- 状態ハッシュは、`fetch_ids()` で取り直した結果から計算する。一覧の取得結果は使わない (IAM ロールのタグのように、一覧に含まれない項目があるため)。
 
 ### 3.2 ミューテータ
 
@@ -152,7 +154,7 @@ DryRun に対応するかは、サービスモデルの入力に `DryRun` があ
 +++ desired
 @@ ingress @@
 +  - protocol: tcp
-+    ports: "8443"
++    ports: 8443
 +    source: 10.0.0.0/16
 
 Plan (2 operations)
@@ -164,7 +166,7 @@ Plan (2 operations)
 
 ```yaml
 # ==== VALIDATION ERRORS (auto-generated; this block is ignored and removed on save) ====
-# [1] line 14: spec.ingress[0].ports: must be "all", a port, or a range like "8000-8080"
+# [1] line 14: spec.ingress[0].ports: must be all, a port, or a range like 8000-8080
 # [2] spec.tags.Name: [READ-ONLY] value must not be changed
 # ====
 ```
