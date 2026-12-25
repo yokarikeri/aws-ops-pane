@@ -63,6 +63,11 @@ class History:
     unreadable: int = 0
 
 
+def _second(path: Path) -> str:
+    """The part of the change ID that is a time."""
+    return path.parent.name.partition("-")[0]
+
+
 class AuditStore:
     def __init__(self, directory: Path, registry: AdapterRegistry) -> None:
         self.directory = directory
@@ -169,14 +174,19 @@ class AuditStore:
     def history(self, limit: int) -> History:
         """The latest changes (AUD-14). A damaged record does not hide the others."""
         paths = list(self.records())[::-1]
+        end = min(limit, len(paths))
+        # The names tell only the second. Read the last one in full, then use the exact time.
+        while 0 < end < len(paths) and _second(paths[end]) == _second(paths[end - 1]):
+            end += 1
         found, unreadable = [], 0
-        for path in paths[:limit]:
+        for path in paths[:end]:
             try:
                 found.append(parse_record(path.read_text(encoding="utf-8"), str(path)))
             except (AuditError, OSError, UnicodeDecodeError) as exc:
                 log.warning("cannot read %s: %s", path, exc)
                 unreadable += 1
-        return History(found, len(paths), unreadable)
+        found.sort(key=lambda record: record.started_at, reverse=True)
+        return History(found[:limit], len(paths), unreadable)
 
     def pending(self) -> list[ChangeRecord]:
         """Changes that were begun but never completed."""

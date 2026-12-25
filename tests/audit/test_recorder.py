@@ -2,6 +2,7 @@
 
 import json
 import multiprocessing
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -14,11 +15,11 @@ from aws_ops_pane.audit.record import (
     parse_record,
 )
 from aws_ops_pane.audit.recorder import ActiveChange, Recorder
-from aws_ops_pane.audit.store import safe_name
+from aws_ops_pane.audit.store import AuditStore, safe_name
 from aws_ops_pane.core import timefmt
 from aws_ops_pane.core.errors import AuditError, AuthExpiredError
 from aws_ops_pane.core.model import ResourceKey
-from tests.audit.helpers import ROLE, STARTED, THING, Cloud, change, git, recorder
+from tests.audit.helpers import ROLE, STARTED, THING, Cloud, change, git, recorder, registry
 
 STATE = "state/123456789012/ap-northeast-1/t.thing/x-1.json"
 CHANGE = "changes/2026/11/20261116T021500Z-7f3a"
@@ -340,3 +341,19 @@ def test_nothing_is_sent_to_a_remote(base: Path, cloud: Cloud) -> None:  # AUD-1
     finish(active, OperationResult.SUCCESS)
     active.complete()
     assert git(audit, "log", "--format=%s") and git(remote, "for-each-ref") == ""
+
+
+def test_history_orders_changes_of_the_same_second(tmp_path: Path) -> None:  # AUD-14
+    """The random end of the change ID must not decide."""
+    store = AuditStore(tmp_path, registry())
+    order = ["9999", "0000", "5555"]  # as they happened
+    for index, suffix in enumerate(order):
+        record = change(change_id=f"20261116T021500Z-{suffix}")
+        record.started_at = STARTED + timedelta(milliseconds=index)
+        path = store.change_dir(record.change_id) / "change.yaml"
+        path.parent.mkdir(parents=True)
+        path.write_text(dump_record(record), encoding="utf-8")
+    for limit in (1, 2, 10):
+        found = store.history(limit)
+        assert [r.change_id[-4:] for r in found.records] == order[::-1][:limit]
+        assert found.total == 3
