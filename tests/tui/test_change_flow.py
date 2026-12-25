@@ -102,12 +102,17 @@ async def until(pilot: Pilot[None], condition: Callable[[], object]) -> None:
     for _ in range(400):
         await pilot.pause(0.02)
         if condition():
+            await pilot.pause()  # let what the condition saw be drawn as well
             return
     raise AssertionError(f"timed out on {pilot.app.screen}")
 
 
 def shows(pilot: Pilot[None], screen: type) -> Callable[[], bool]:
-    return lambda: isinstance(pilot.app.screen, screen) and bool(pilot.app.screen.query("Static"))
+    """Whether the screen is in front and drawn: it is current before it has any content."""
+    return lambda: (
+        isinstance(pilot.app.screen, screen)
+        and any(widget.region.area for widget in pilot.app.screen.query("Static"))
+    )
 
 
 async def ready(app: OpsPaneApp, pilot: Pilot[None]) -> None:
