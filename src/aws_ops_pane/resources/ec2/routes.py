@@ -98,7 +98,9 @@ def _unique(routes: tuple[Route, ...]) -> tuple[Route, ...]:
 class RouteTableSpec(TagsSpec):
     vpc_id: Annotated[str, SpecField("col.vpc_id", read_only=True)]
     routes: Annotated[
-        tuple[Route, ...], SpecField("spec.ec2.route-table.routes"), AfterValidator(_unique)
+        tuple[Route, ...],
+        SpecField("spec.ec2.route-table.routes", item_key=("destination",)),
+        AfterValidator(_unique),
     ]
 
 

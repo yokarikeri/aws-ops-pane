@@ -32,6 +32,8 @@ class SpecField:
     """i18n key of the explanation."""
     read_only: bool = False
     """Cannot be changed once the resource exists. Creating one asks for it."""
+    item_key: tuple[str, ...] = ()
+    """For a list whose items stand on their own: the fields that tell them apart."""
 
 
 class Spec(BaseModel):
@@ -58,6 +60,12 @@ class Spec(BaseModel):
                 elif list in kinds or tuple in kinds:
                     empty[name] = []
         return {**data, **empty}
+
+    @classmethod
+    def mapping_fields(cls) -> frozenset[str]:
+        """The fields whose entries stand on their own, such as tags."""
+        fields = cls.model_fields.items()
+        return frozenset(name for name, info in fields if get_origin(info.annotation) is dict)
 
     @classmethod
     def field_info(cls, name: str) -> SpecField | None:

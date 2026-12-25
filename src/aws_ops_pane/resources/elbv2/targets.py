@@ -58,7 +58,7 @@ class TargetGroupSpec(TagsSpec):
     target_type: Annotated[str, SpecField("col.target_type", read_only=True)]
     targets: Annotated[
         tuple[Target, ...],
-        SpecField("spec.elbv2.target-group.targets"),
+        SpecField("spec.elbv2.target-group.targets", item_key=("id", "port")),
         AfterValidator(_unique),
     ]
 

@@ -12,6 +12,7 @@ from ruamel.yaml.error import MarkedYAMLError, YAMLError
 from ruamel.yaml.resolver import BaseResolver
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
+from aws_ops_pane.core.change import repeat_change
 from aws_ops_pane.core.errors import AppError
 from aws_ops_pane.core.i18n import t
 from aws_ops_pane.core.mutator import CREATE, Path, Spec, SpecField
@@ -161,7 +162,15 @@ def _info(template: Template, name: str) -> SpecField | None:
     return template.spec.field_info(name) if known else None
 
 
-def _render(template: Template, data: Mapping[str, Any]) -> str:
+def _left_out(items: Sequence[str]) -> list[str]:
+    return [t("mutation.left_out"), *(f"  {item}" for item in items)] if items else []
+
+
+def _render(
+    template: Template,
+    data: Mapping[str, Any],
+    left_out: Mapping[str, Sequence[str]] | None = None,
+) -> str:
     lines = _comment(t("mutation.header"))
     for name, value in template.header().items():
         lines += _field(name, value, (), read_only=name in ("action", "target"))
@@ -171,6 +180,7 @@ def _render(template: Template, data: Mapping[str, Any]) -> str:
         comments = [
             *(t(info.comment).splitlines() if info else ()),
             *template.notes.get(name, ()),
+            *_left_out((left_out or {}).get(name, ())),
         ]
         read_only = bool(info and info.read_only) and template.action != CREATE
         lines += [f"  {x}" for x in _field(name, value, comments, read_only=read_only)]
@@ -192,11 +202,15 @@ def render_template(
 def render_request(template: Template, request: Request) -> str:
     """The document for ``template`` with the wishes of ``request`` filled in (MUT-16).
 
-    What cannot be edited, and what the request does not mention, stays as it is now.
+    What cannot be edited, and what the request does not mention, stays as it is now. With
+    ``request.before``, so does everything that the change did not touch.
     """
     if template.action == CREATE:
         return _render(template, request.spec)
     current = spec_data(template.spec)
+    if request.before is not None:
+        spec = type(template.spec)
+        return _render(template, *repeat_change(spec, request.before, request.spec, current))
     data = {}
     for name in dict.fromkeys((*current, *request.spec)):
         info = _info(template, name)
@@ -273,6 +287,8 @@ class Request:
     account_id: str
     region: str
     spec: Mapping[str, Any]
+    before: Mapping[str, Any] | None = None
+    """The spec that the change started from, if only the difference is wanted."""
 
 
 def read_request(text: str) -> Request:

@@ -538,5 +538,7 @@
   "cli.not_confirmed": "確認されなかったので、何も変更していません。",
   "cli.type_to_confirm": "適用するには {text} と入力: ",
   "cli.confirm": "適用しますか? [y/N] ",
-  "cli.recorded": "{id} として {path} に記録しました"
+  "cli.recorded": "{id} として {path} に記録しました",
+  "audit.no_before": "{id} には変更前の状態の記録が無いので、再利用できません。",
+  "mutation.left_out": "前回の変更で編集したが、この対象には無いので省いたもの:"
 }

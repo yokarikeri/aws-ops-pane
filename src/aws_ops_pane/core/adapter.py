@@ -155,6 +155,10 @@ class ResourceAdapter(ABC):
         """The state to compare and to record, before normalization (RES-11)."""
         return res.raw
 
+    def raw_from_snapshot(self, properties: dict[str, Any]) -> dict[str, Any]:
+        """The reverse of ``snapshot``, as far as the mutator of this type needs it."""
+        return properties
+
     def enrich(self, ctx: FetchContext, res: Resource) -> dict[str, Any]:
         """Fetch the expensive details of one resource; stored in ``Resource.extra``."""
         return {}

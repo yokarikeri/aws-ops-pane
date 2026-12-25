@@ -3,6 +3,7 @@
 import contextlib
 import difflib
 import hashlib
+import json
 import logging
 import re
 from collections.abc import Iterator, Mapping
@@ -13,7 +14,8 @@ from aws_ops_pane.audit.record import ChangeRecord, ChangeStatus, dump_record, p
 from aws_ops_pane.core.adapter import Scope
 from aws_ops_pane.core.errors import AuditError
 from aws_ops_pane.core.i18n import t
-from aws_ops_pane.core.model import ResourceKey
+from aws_ops_pane.core.model import Resource, ResourceKey
+from aws_ops_pane.core.normalize import restored
 from aws_ops_pane.core.registry import AdapterRegistry
 
 log = logging.getLogger(__name__)
@@ -122,6 +124,18 @@ class AuditStore:
         except FileNotFoundError:
             return []
         except OSError as exc:
+            raise AuditError(t("audit.read_failed", message=str(exc))) from exc
+
+    def state_before(self, record: ChangeRecord) -> Resource:
+        """The target as it was before the change."""
+        key = ResourceKey(record.kind, record.target)
+        adapter = self._registry.get(key.type_id)
+        text = "\n".join(self._snapshot(record, "before", key))
+        if adapter is None or not text:
+            raise AuditError(t("audit.no_before", id=record.change_id))
+        try:
+            return restored(adapter, json.loads(text), record.started_at)
+        except (ValueError, KeyError, TypeError) as exc:
             raise AuditError(t("audit.read_failed", message=str(exc))) from exc
 
     def diff(self, record: ChangeRecord) -> str:

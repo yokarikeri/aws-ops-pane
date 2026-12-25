@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from aws_ops_pane.core.adapter import ResourceAdapter
-from aws_ops_pane.core.model import Resource
+from aws_ops_pane.core.model import Resource, ResourceKey
 
 _TAG_FIELDS = frozenset({"Tags", "TagSet"})
 """Replaced by ``Resource.tags``: some APIs do not return the tags with the resource."""
@@ -68,6 +68,19 @@ def normalized(adapter: ResourceAdapter, res: Resource) -> dict[str, Any]:
 def normalized_json(adapter: ResourceAdapter, res: Resource) -> str:
     document = normalized(adapter, res)
     return json.dumps(document, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+
+
+def restored(adapter: ResourceAdapter, document: Mapping[str, Any], when: datetime) -> Resource:
+    """The resource behind a normalized state, without what normalization dropped."""
+    tags = dict(document["tags"])
+    return Resource(
+        key=ResourceKey(document["type"], document["id"]),
+        raw=adapter.raw_from_snapshot(dict(document["properties"])),
+        name=tags.get("Name"),
+        arn=None,
+        tags=tags,
+        fetched_at=when,
+    )
 
 
 def fingerprint(adapter: ResourceAdapter, res: Resource) -> str:

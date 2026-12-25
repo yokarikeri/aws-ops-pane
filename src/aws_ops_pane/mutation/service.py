@@ -1,7 +1,11 @@
 """Everything the UI needs to change things in one context."""
 
+import logging
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
+
+from pydantic import ValidationError
 
 from aws_ops_pane.audit.record import ChangeRecord
 from aws_ops_pane.audit.recorder import Completion, Recorder
@@ -17,10 +21,18 @@ from aws_ops_pane.core.model import Resource, ResourceKey
 from aws_ops_pane.core.mutator import CREATE, UPDATE, Spec
 from aws_ops_pane.core.registry import AdapterRegistry
 from aws_ops_pane.core.timefmt import now_utc
-from aws_ops_pane.mutation.document import Request, Template, read_request, render_request
+from aws_ops_pane.mutation.document import (
+    Request,
+    Template,
+    read_request,
+    render_request,
+    spec_data,
+)
 from aws_ops_pane.mutation.editor import Draft, run_editor
 from aws_ops_pane.mutation.executor import Executor, Outcome, Progress
-from aws_ops_pane.mutation.gates import Gate, Proposal
+from aws_ops_pane.mutation.gates import Gate, Proposal, adapter_and_mutator
+
+log = logging.getLogger(__name__)
 
 HISTORY_LIMIT = 300
 
@@ -39,6 +51,7 @@ class ChangeService:
     ) -> None:
         self.context = context
         self.audit_dir = audit_dir
+        self._registry = registry
         self._settings = settings
         self._drafts_dir = drafts_dir
         self._environ = environ
@@ -119,8 +132,23 @@ class ChangeService:
     def recorded_diff(self, record: ChangeRecord) -> str:
         return self._recorder.store.diff(record)
 
-    def recorded_request(self, record: ChangeRecord) -> Request:
-        return read_request(self.recorded_text(record))
+    def recorded_request(self, record: ChangeRecord, graph: ResourceGraph) -> Request:
+        """What to ask for to repeat a change: for an update, only what it changed (MUT-16)."""
+        request = read_request(self.recorded_text(record))
+        if request.action != UPDATE:
+            return request
+        _, mutator = adapter_and_mutator(self._registry, request.kind, UPDATE)
+        before = self._recorder.store.state_before(record)
+        try:
+            old = mutator.to_spec(before, graph)
+            new = mutator.spec_model.model_validate(request.spec)
+        except ValidationError as exc:
+            raise AppError(t("audit.read_failed", message=str(exc))) from exc
+        try:
+            new = mutator.resolve(before, new, graph)
+        except ValueError:  # it names something that is gone; the gate will say so
+            log.info("cannot resolve the document of %s", record.change_id)
+        return replace(request, spec=spec_data(new), before=spec_data(old))
 
     # ------------------------------------------------------------------ recovery (AUD-08)
 

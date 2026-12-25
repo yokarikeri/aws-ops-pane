@@ -538,5 +538,7 @@
   "cli.not_confirmed": "Not confirmed. Nothing was changed.",
   "cli.type_to_confirm": "Type {text} to apply: ",
   "cli.confirm": "Apply? [y/N] ",
-  "cli.recorded": "Recorded as {id} in {path}"
+  "cli.recorded": "Recorded as {id} in {path}",
+  "audit.no_before": "The record {id} has no state from before the change, so it cannot be repeated.",
+  "mutation.left_out": "Left out: the change edited these, but they are not here:"
 }

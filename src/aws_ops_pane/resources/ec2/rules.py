@@ -203,12 +203,12 @@ class SecurityGroupSpec(TagsSpec):
     vpc_id: Annotated[str, SpecField("col.vpc_id", read_only=True)]
     ingress: Annotated[
         tuple[IngressRule, ...],
-        SpecField("spec.ec2.security-group.ingress"),
+        SpecField("spec.ec2.security-group.ingress", item_key=("protocol", "ports", "source")),
         AfterValidator(_unique),
     ]
     egress: Annotated[
         tuple[EgressRule, ...],
-        SpecField("spec.ec2.security-group.egress"),
+        SpecField("spec.ec2.security-group.egress", item_key=("protocol", "ports", "destination")),
         AfterValidator(_unique),
     ]
 

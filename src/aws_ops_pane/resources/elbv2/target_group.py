@@ -125,6 +125,10 @@ class TargetGroupAdapter(ResourceAdapter):
         rest = {key: value for key, value in res.raw.items() if key != "TargetHealthDescriptions"}
         return {**rest, "Targets": [target["Target"] for target in registered_targets(res)]}
 
+    def raw_from_snapshot(self, properties: dict[str, Any]) -> dict[str, Any]:
+        targets = [{"Target": target} for target in properties.get("Targets") or []]
+        return {**properties, "TargetHealthDescriptions": targets}
+
     def _describe(self, ctx: FetchContext, **params: Any) -> Iterable[Any]:
         return paginate(ctx, "describe_target_groups", "TargetGroups", **params)
 

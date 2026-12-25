@@ -388,7 +388,7 @@ class OpsPaneApp(App[None]):
                 raise AppError(t("mutation.read_only_context"))
             if graph is None:
                 raise AppError(t("status.loading"))
-            request = changes.recorded_request(record)
+            request = changes.recorded_request(record, graph)
         except AppError as exc:
             self.notify(str(exc), severity="warning", markup=False)
             return

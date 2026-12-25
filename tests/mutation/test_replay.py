@@ -11,7 +11,11 @@ from moto import mock_aws
 
 from aws_ops_pane import cli
 from aws_ops_pane.audit.store import AuditStore
+from aws_ops_pane.aws.context import connect, find_profile
+from aws_ops_pane.aws.fetcher import load_graph
+from aws_ops_pane.config.settings import Settings
 from aws_ops_pane.core.errors import AppError
+from aws_ops_pane.core.model import ResourceKey
 from aws_ops_pane.core.registry import registry
 from aws_ops_pane.mutation.document import (
     Target,
@@ -20,6 +24,8 @@ from aws_ops_pane.mutation.document import (
     render_request,
     render_template,
 )
+from aws_ops_pane.mutation.gates import Proposal
+from aws_ops_pane.mutation.service import ChangeService
 from aws_ops_pane.resources.ec2.rules import SecurityGroupSpec
 from tests.audit.helpers import git
 from tests.conftest import TEST_REGION
@@ -205,6 +211,56 @@ def test_create_update_repeat_delete(shell: Shell) -> None:  # MUT-17, AUD-14
     assert changed_signs(shell.store.diff(history.records[0])) == {"-"}
     subjects = git(shell.audit, "log", "--format=%s").splitlines()
     assert len(subjects) == 6
+
+
+def test_reuse_on_another_group_brings_only_the_difference(
+    shell: Shell, tmp_path: Path
+) -> None:  # MUT-16
+    assert shell.run("apply", NEW_GROUP, "--yes")[0] == 0
+    (first,) = shell.groups()
+    rule = "    - protocol: tcp\n      ports: 443\n      source: 10.0.0.0/8\n"
+    update = NEW_GROUP.replace("create", "update").replace(
+        "  account_id", f"  id: {first['GroupId']}\n  account_id"
+    )
+    update = update.replace(rule, rule + rule.replace("443", "8443"))
+    assert shell.run("apply", update, "--yes")[0] == 0
+
+    other = shell.ec2.create_security_group(GroupName="alb", Description="d", VpcId=shell.vpc)
+    https: Any = {
+        "IpProtocol": "tcp",
+        "FromPort": 443,
+        "ToPort": 443,
+        "IpRanges": [{"CidrIp": "10.0.0.0/8", "Description": "from the VPC"}],
+    }
+    shell.ec2.authorize_security_group_ingress(GroupId=other["GroupId"], IpPermissions=[https])
+    shell.ec2.create_tags(Resources=[other["GroupId"]], Tags=[{"Key": "Name", "Value": "alb"}])
+
+    settings = Settings()
+    clients, context = connect(find_profile("dev"), TEST_REGION, settings)
+    changes = ChangeService(
+        registry,
+        clients,
+        context,
+        settings,
+        audit_dir=shell.audit,
+        drafts_dir=tmp_path / "drafts",
+        environ={},
+    )
+    graph = load_graph(registry, clients, context, max_workers=4)
+    record = changes.history().records[0]
+    request = changes.recorded_request(record, graph)
+
+    def proposal(group: str) -> Proposal:
+        key = ResourceKey("ec2.security-group", group)
+        template, text = changes.start_request(request, key, graph)
+        spec, problems = check_document(text, template)
+        assert spec is not None and not problems
+        return changes.prepare(template, spec, text, graph)
+
+    assert not proposal(first["GroupId"]).operations
+    (check,) = proposal(other["GroupId"]).operations
+    assert check.operation.api == "AuthorizeSecurityGroupIngress"
+    assert [item["FromPort"] for item in check.operation.params["IpPermissions"]] == [8443]
 
 
 def test_refusals(shell: Shell) -> None:  # MUT-10, MUT-13, MUT-17
