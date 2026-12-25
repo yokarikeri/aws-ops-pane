@@ -36,7 +36,7 @@ from aws_ops_pane.tui.screens.detail import (
 from aws_ops_pane.tui.screens.dialogs import PickerItem, PickerScreen
 from aws_ops_pane.tui.widgets.bars import ContextBar, KeyHints
 from aws_ops_pane.tui.widgets.resource_table import SORT_MARK, ResourceTable
-from aws_ops_pane.tui.widgets.sidebar import Sidebar
+from aws_ops_pane.tui.widgets.sidebar import Sidebar, SidebarPane
 
 BREADCRUMB_SEPARATOR = " \u203a "
 _SIDEBAR_WIDTH = 26
@@ -124,7 +124,7 @@ class MainScreen(Screen[None]):
     def compose(self) -> ComposeResult:
         yield ContextBar(id="context-bar")
         with Horizontal(id="body"):
-            yield Sidebar(id="sidebar")
+            yield SidebarPane(id="sidebar-pane")
             with Vertical(id="content"):
                 with Horizontal(id="summary"):
                     yield Static("", id="breadcrumb", markup=False)
@@ -145,6 +145,10 @@ class MainScreen(Screen[None]):
         self._layout_sidebar()
         self.call_after_refresh(self._render_view)
 
+    @property
+    def _filter_input(self) -> Input:
+        return self.query_one("#filter-input", Input)
+
     # ------------------------------------------------------------------ sidebar
 
     @property
@@ -157,11 +161,11 @@ class MainScreen(Screen[None]):
         if not folded:
             self._sidebar_overlay = False
         visible = self._sidebar_overlay or not folded
-        sidebar = self.query_one(Sidebar)
-        if not visible and sidebar.has_focus:
+        pane = self.query_one(SidebarPane)
+        if not visible and pane.has_focus_within:
             self.query_one(ResourceTable).focus()
-        sidebar.set_class(not visible, "collapsed")
-        sidebar.set_class(folded, "overlay")
+        pane.set_class(not visible, "collapsed")
+        pane.set_class(folded, "overlay")
 
     def _close_overlay(self) -> None:
         if self._sidebar_overlay:
@@ -169,7 +173,9 @@ class MainScreen(Screen[None]):
             self._layout_sidebar()
 
     def on_descendant_focus(self, event: events.DescendantFocus) -> None:
-        if not isinstance(event.widget, Sidebar):
+        pane = self.query_one(SidebarPane)
+        if pane not in event.widget.ancestors:
+            pane.clear_filter()
             self._close_overlay()
             self._sync_sidebar()
 
@@ -181,7 +187,7 @@ class MainScreen(Screen[None]):
         if table.scroll_x > 0:
             table.action_scroll_left()
             return
-        if not self.query_one(Sidebar).display:
+        if not self.query_one(SidebarPane).display:
             self._sidebar_overlay = True
             self._layout_sidebar()
         self.query_one(Sidebar).focus()
@@ -236,7 +242,7 @@ class MainScreen(Screen[None]):
 
     def relabel(self) -> None:
         """Redraw every text after the language or the time zone changed (I18N-06, I18N-09)."""
-        self.query_one(Input).placeholder = t("filter.placeholder")
+        self._filter_input.placeholder = t("filter.placeholder")
         self.query_one(Sidebar).set_views(self.views)
         self.query_one(KeyHints).show([*self.BINDINGS, *self._extra_bindings])
         self._sync_sidebar()
@@ -250,7 +256,7 @@ class MainScreen(Screen[None]):
         self._status = {}
         self._loading = False
         self.query_one(Sidebar).reset_status()
-        self.query_one(Input).value = ""
+        self._filter_input.value = ""
         self._render_view()
 
     def begin_load(self) -> None:
@@ -306,7 +312,7 @@ class MainScreen(Screen[None]):
         table = self.query_one(ResourceTable)
         state = self._nav.current
         self.query_one("#breadcrumb", Static).update(self._breadcrumb())
-        filter_input = self.query_one(Input)
+        filter_input = self._filter_input
         filter_input.set_class(
             filter_input.has_focus or bool(state and state.filter_text), "active"
         )
@@ -353,12 +359,11 @@ class MainScreen(Screen[None]):
         state = self._nav.current
         if state is None:
             return
-        sidebar = self.query_one(Sidebar)
-        sidebar.highlighted = sidebar.get_option_index(state.view_id)
+        self.query_one(Sidebar).mark(state.view_id)
 
     def _sync_filter_input(self) -> None:
         state = self._nav.current
-        self.query_one(Input).value = state.filter_text if state is not None else ""
+        self._filter_input.value = state.filter_text if state is not None else ""
 
     def _after_navigation(self) -> None:
         self._sync_filter_input()
@@ -376,6 +381,7 @@ class MainScreen(Screen[None]):
         self.select_view(view_id)
 
     def select_view(self, view_id: str) -> None:
+        self.query_one(SidebarPane).clear_filter()
         view = self._views[view_id]
         self._nav.reset(ViewState(view.id, sort=self._saved_sort(view)))
         self._after_navigation()
@@ -514,19 +520,30 @@ class MainScreen(Screen[None]):
     # ------------------------------------------------------------------ actions
 
     def action_filter(self) -> None:
+        """Narrow what has the focus: the resource types or the rows (TUI-04, TUI-20)."""
+        pane = self.query_one(SidebarPane)
+        if pane.has_focus_within:
+            pane.start_filter()
+            return
         if self._nav.current is None:
             return
-        filter_input = self.query_one(Input)
+        filter_input = self._filter_input
         filter_input.add_class("active")
         filter_input.focus()
 
     def action_back(self) -> None:
-        """Esc: close the overlay, leave the filter, then go back one step (TUI-07)."""
+        """Esc: leave the filter or the overlay, then go back one step (TUI-07)."""
+        pane = self.query_one(SidebarPane)
+        if pane.filtering:
+            pane.clear_filter()
+            self.query_one(Sidebar).focus()
+            self._sync_sidebar()
+            return
         if self._sidebar_overlay:
             self._close_overlay()
             return
         state = self._nav.current
-        filter_input = self.query_one(Input)
+        filter_input = self._filter_input
         if state is not None and (filter_input.has_focus or state.filter_text):
             self._nav.replace_current(replace(state, filter_text=""))
             filter_input.value = ""

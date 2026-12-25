@@ -13,6 +13,7 @@
 - キー操作: `j` `k` `g` `G` をすべての一覧とスクロール領域でそろえる。`h` `l` による左右の移動。`Home` `End` `PgUp` `PgDn`
 - 詳細: `Tab` を使わずに、今のタブをそのままスクロールできるようにする
 - キー案内の並び順
+- サイドバーの種別の絞り込み (手動確認で出た要望)
 
 ### やらないこと
 
@@ -24,7 +25,7 @@
 | 仕様 | 要件 |
 | --- | --- |
 | [01-context-auth](../../docs/specs/01-context-auth.md) | CTX-02、CTX-05、CTX-11 |
-| [03-tui-ux](../../docs/specs/03-tui-ux.md) | TUI-05、TUI-08、TUI-14、TUI-16、TUI-17 - 19 |
+| [03-tui-ux](../../docs/specs/03-tui-ux.md) | TUI-05、TUI-08、TUI-14、TUI-16、TUI-17 - 20 |
 
 ## 完了条件
 

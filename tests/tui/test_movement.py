@@ -5,13 +5,14 @@ from textual.pilot import Pilot
 from textual.widget import Widget
 from textual.widgets import Input, OptionList, TabbedContent
 
+from aws_ops_pane.core import i18n
 from aws_ops_pane.core.graph import ResourceGraph
 from aws_ops_pane.core.registry import AdapterRegistry
 from aws_ops_pane.tui.app import OpsPaneApp
 from aws_ops_pane.tui.screens.detail import DetailScreen
 from aws_ops_pane.tui.screens.dialogs import HelpScreen, PickerItem, PickerScreen
 from aws_ops_pane.tui.widgets.panes import Dialog
-from aws_ops_pane.tui.widgets.sidebar import Sidebar
+from aws_ops_pane.tui.widgets.sidebar import Sidebar, SidebarPane
 from tests.helpers import make_resource, network_graph
 from tests.tui.fakes import FakeServices, make_app
 from tests.tui.test_app import SIZE, on_main, row_ids, settle, static_text, table_of
@@ -63,13 +64,13 @@ async def test_left_shows_a_folded_sidebar_for_the_moment(width: int) -> None:  
     async with app.run_test(size=(width, 24)) as pilot:
         await settle(app, pilot)
         sidebar, table = app.main.query_one(Sidebar), table_of(app)
-        assert not sidebar.display
+        assert not app.main.query_one(SidebarPane).display
         await pilot.press("h")
         await settle(app, pilot)
         assert sidebar.has_focus and table.size.width == width  # drawn over the table
         await pilot.press("l")
         await settle(app, pilot)
-        assert not sidebar.display and table.has_focus
+        assert not app.main.query_one(SidebarPane).display and table.has_focus
         assert services.state.ui.sidebar_collapsed  # not remembered
 
 
@@ -78,7 +79,7 @@ async def test_letters_and_arrows_stay_in_the_filter() -> None:  # TUI-04, TUI-1
     async with app.run_test(size=SIZE) as pilot:
         await settle(app, pilot)
         await pilot.press("slash", *"hjkl", "left", "H")
-        box = app.main.query_one(Input)
+        box = app.main.query_one("#filter-input", Input)
         assert box.has_focus and box.value == "hjkHl"
 
 
@@ -216,3 +217,66 @@ async def test_help_scrolls_and_keeps_its_hint() -> None:  # TUI-14, TUI-17, TUI
         await pilot.press("j")
         await pilot.pause(0.5)
         assert pane.scroll_y == 1
+
+
+def _shown_types(app: OpsPaneApp) -> list[str]:
+    sidebar = app.main.query_one(Sidebar)
+    return [str(option.id) for option in sidebar.options if not option.disabled]
+
+
+@pytest.mark.parametrize("width", [80, 120])
+async def test_filter_narrows_the_types_in_the_sidebar(width: int) -> None:  # TUI-20
+    app = make_app(FakeServices())
+    async with app.run_test(size=(width, 24)) as pilot:
+        await settle(app, pilot)
+        i18n.set_language("ja")
+        app.main.relabel()
+        sidebar, pane = app.main.query_one(Sidebar), app.main.query_one(SidebarPane)
+        everything = _shown_types(app)
+        assert len(everything) == 2
+        await pilot.press("h", "slash", *"SUBn")  # the English name, in the Japanese display
+        await settle(app, pilot)
+        box = pane.query_one(Input)
+        assert box.has_focus and box.size.width == sidebar.size.width + 1  # and the border
+        assert _shown_types(app) == ["t.subnet"]
+        assert app.main.query_one("#filter-input", Input).value == ""
+        app.action_refresh()  # a reload meanwhile disturbs nothing
+        await settle(app, pilot)
+        assert _shown_types(app) == ["t.subnet"]
+        await pilot.press("enter")
+        await settle(app, pilot)
+        assert static_text(app, "#breadcrumb") == "サブネット"
+        assert table_of(app).has_focus and not pane.filtering
+        assert _shown_types(app) == everything
+        assert pane.display == (width >= 100)
+
+
+async def test_sidebar_filter_moves_and_is_cancelled() -> None:  # TUI-20
+    app = make_app(FakeServices())
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settle(app, pilot)
+        sidebar, pane = app.main.query_one(Sidebar), app.main.query_one(SidebarPane)
+        await pilot.press("h", "slash", *"network", "down")  # the category: all of its types
+        await settle(app, pilot)
+        assert len(_shown_types(app)) == 2
+        assert sidebar.highlighted == sidebar.get_option_index("t.subnet")
+        await pilot.press("x", "enter")  # no match: nothing to open
+        await settle(app, pilot)
+        assert _shown_types(app) == [] and pane.query_one(Input).has_focus
+        await pilot.press("escape")
+        await settle(app, pilot)
+        assert sidebar.has_focus and not pane.filtering and pane.display
+        assert sidebar.highlighted == sidebar.get_option_index("t.vpc")
+        await pilot.press("escape")
+        await settle(app, pilot)
+        assert not pane.display and table_of(app).has_focus
+
+        await pilot.press("h", "slash", *"sub", "tab", "l")  # over the list
+        await settle(app, pilot)
+        assert static_text(app, "#breadcrumb") == "Subnets"
+        await pilot.press("h", "slash", *"vpc", "tab", "tab")  # leaving ends the filter
+        await settle(app, pilot)
+        assert table_of(app).has_focus and not pane.filtering
+        assert static_text(app, "#breadcrumb") == "Subnets"
+        await pilot.press("slash", *"a")  # and the table keeps its own filter
+        assert app.main.query_one("#filter-input", Input).value == "a"

@@ -23,7 +23,7 @@ from aws_ops_pane.tui.screens.main import BREADCRUMB_SEPARATOR
 from aws_ops_pane.tui.services import AwsServices
 from aws_ops_pane.tui.widgets.bars import context_text, region_name
 from aws_ops_pane.tui.widgets.resource_table import ResourceTable
-from aws_ops_pane.tui.widgets.sidebar import Sidebar
+from aws_ops_pane.tui.widgets.sidebar import Sidebar, SidebarPane
 from aws_ops_pane.tui.widths import ELLIPSIS
 from tests.conftest import TEST_REGION
 from tests.helpers import make_resource, network_graph, network_registry
@@ -101,7 +101,7 @@ async def test_filter_narrows_incrementally_and_escape_clears() -> None:  # TUI-
         await pilot.pause()
         assert static_text(app, "#count") == "3 / 3"
         await pilot.press("slash")
-        assert app.main.query_one(Input).has_focus
+        assert app.main.query_one("#filter-input", Input).has_focus
         await pilot.press("M", "A", "I")
         await pilot.pause()
         assert row_ids(app) == ["subnet-b", "subnet-a"]  # both subnets of VPC "main"
@@ -118,7 +118,7 @@ async def test_filter_narrows_incrementally_and_escape_clears() -> None:  # TUI-
         await pilot.press("escape")
         await pilot.pause()
         assert static_text(app, "#count") == "3 / 3"
-        assert app.main.query_one(Input).value == ""
+        assert app.main.query_one("#filter-input", Input).value == ""
         assert table_of(app).has_focus
 
 
@@ -141,7 +141,7 @@ async def test_related_jump_and_back_restores_position() -> None:  # TUI-06, TUI
         assert on_main(app)
         assert static_text(app, "#breadcrumb") == crumbs("Subnets", "private-b", "VPC")
         assert row_ids(app) == ["vpc-1"]
-        assert app.main.query_one(Input).value == ""
+        assert app.main.query_one("#filter-input", Input).value == ""
         sidebar = app.main.query_one(Sidebar)
         assert sidebar.highlighted == sidebar.get_option_index("t.vpc")
 
@@ -159,7 +159,7 @@ async def test_related_jump_and_back_restores_position() -> None:  # TUI-06, TUI
         await pilot.press("escape")
         await pilot.pause()
         assert static_text(app, "#breadcrumb") == "Subnets"
-        assert app.main.query_one(Input).value == "10"  # the filter is back
+        assert app.main.query_one("#filter-input", Input).value == "10"  # the filter is back
         assert table_of(app).current_key == ResourceKey("t.subnet", "subnet-b")  # and the cursor
         assert app.main.nav.depth == 1
 
@@ -613,26 +613,26 @@ async def test_sidebar_folds_on_a_narrow_terminal() -> None:  # TUI-11
         await settle(app, pilot)
         sidebar = app.main.query_one(Sidebar)
         table = table_of(app)
-        assert not sidebar.display and table.size.width == 80
+        assert not app.main.query_one(SidebarPane).display and table.size.width == 80
 
         for close in ("b", "escape", "tab"):
             await pilot.press("b")
             await settle(app, pilot)
-            assert sidebar.display and sidebar.has_focus
+            assert app.main.query_one(SidebarPane).display and sidebar.has_focus
             assert table.size.width == 80  # drawn over the table, not beside it
             await pilot.press(close)
             await settle(app, pilot)
-            assert not sidebar.display and table.has_focus
+            assert not app.main.query_one(SidebarPane).display and table.has_focus
 
         await pilot.press("b", "down", "enter")
         await settle(app, pilot)
         assert static_text(app, "#breadcrumb") == "Subnets"
-        assert not sidebar.display and table.has_focus
+        assert not app.main.query_one(SidebarPane).display and table.has_focus
         assert not services.state.ui.sidebar_collapsed  # temporary: not remembered
 
         await pilot.resize_terminal(120, 24)
         await settle(app, pilot)
-        assert sidebar.display and table.size.width < 120
+        assert app.main.query_one(SidebarPane).display and table.size.width < 120
 
 
 async def test_sidebar_choice_is_remembered_on_a_wide_terminal() -> None:  # TUI-11, CFG-04
@@ -644,17 +644,17 @@ async def test_sidebar_choice_is_remembered_on_a_wide_terminal() -> None:  # TUI
         sidebar.focus()
         await pilot.press("b")
         await settle(app, pilot)
-        assert not sidebar.display and table_of(app).has_focus
+        assert not app.main.query_one(SidebarPane).display and table_of(app).has_focus
         assert table_of(app).size.width == 120
         assert services.state.ui.sidebar_collapsed
 
     again = make_app(services)
     async with again.run_test(size=(120, 24)) as pilot:
         await settle(again, pilot)
-        assert not again.main.query_one(Sidebar).display
+        assert not again.main.query_one(SidebarPane).display
         await pilot.press("b")
         await settle(again, pilot)
-        assert again.main.query_one(Sidebar).display
+        assert again.main.query_one(SidebarPane).display
         assert not services.state.ui.sidebar_collapsed
 
 
