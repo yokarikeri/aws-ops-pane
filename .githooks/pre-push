@@ -1,0 +1,3 @@
+#!/bin/sh
+# Look for credentials and real AWS IDs before anything is published (DEV-10).
+exec mise run secrets

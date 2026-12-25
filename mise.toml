@@ -3,6 +3,7 @@
 "core:python" = "3.14.10" # 3.15 系は C/Rust 拡張の wheel 対応待ちを避けるため非推奨
 "aqua:astral-sh/uv" = "latest"
 "aqua:astral-sh/ruff" = "latest"
+"aqua:gitleaks/gitleaks" = "latest"
 
 [env]
 # Python は mise 管理のものだけを使う (uv に別の Python をダウンロードさせない)
@@ -13,7 +14,7 @@ UV_PYTHON_DOWNLOADS = "never"
 # ---------------------------------------------------------------------------
 
 [tasks.setup]
-description = "Python 依存をインストールし、コミット前フックを有効にする"
+description = "Python 依存をインストールし、Git フックを有効にする"
 run = ["uv sync", "git config core.hooksPath .githooks"]
 
 [tasks.run]
@@ -51,6 +52,10 @@ run = "uv run pytest -m emulator tests/emulator"
 [tasks.check]
 description = "品質ゲート: lint + typecheck + test (コミット前に必ず通す)"
 depends = ["lint", "typecheck", "test"]
+
+[tasks.secrets]
+description = "認証情報と実在の AWS の ID が無いかを、全履歴とステージ済みの変更で調べる (push の前に走る)"
+run = ["gitleaks git --no-banner --redact .", "gitleaks git --no-banner --redact --pre-commit --staged ."]
 
 [tasks."emulator:update"]
 description = "AWS Emulator を最新へ更新する (署名を検証。sudo が要る。--check で検証のみ)"

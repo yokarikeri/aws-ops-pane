@@ -88,8 +88,8 @@ SSO のセッションが切れていると、`aws sso login` を実行するか
 ```sh
 git clone https://github.com/yokarikeri/aws-ops-pane.git && cd aws-ops-pane
 mise trust          # このリポジトリの mise.toml を信頼する
-mise install        # aws-cli / python / uv / ruff を導入
-mise run setup      # Python 依存を導入し、コミット前フックを有効にする
+mise install        # aws-cli / python / uv / ruff / gitleaks を導入
+mise run setup      # Python 依存を導入し、Git フックを有効にする
 mise run check      # lint + typecheck + test
 mise run run        # TUI を起動 (プロファイルの選択画面が開く)
 mise run run -- --profile <name> --region ap-northeast-1

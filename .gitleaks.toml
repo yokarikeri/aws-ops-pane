@@ -1,0 +1,30 @@
+# What must never reach the public repository (docs/specs/09-dev-environment.md §3.3.2).
+# Use the placeholders below in examples and tests instead of adding an exception.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "aws-account-id"
+description = "An AWS account ID that is not one of the placeholders"
+regex = '''(?:^|[^0-9A-Za-z.])([0-9]{12})(?:[^0-9A-Za-z]|$)'''
+secretGroup = 1
+[[rules.allowlists]]
+regexes = ['''^(123456789012|210987654321|012345678901|111122223333|0{12}|2{12}|9{12})$''']
+[[rules.allowlists]]
+paths = ['''^(uv|mise)\.lock$''']
+
+[[rules]]
+id = "aws-resource-id"
+description = "The ID of a real AWS resource"
+regex = '''\b(?:i|vpc|subnet|sg|sgr|rtb|igw|nat|eni|eipalloc|eipassoc|vol|snap|ami|acl|vpce|tgw|pcx)-(0[0-9a-f]{16})\b'''
+secretGroup = 1
+[[rules.allowlists]]
+regexes = ['''^0123456789abcdef0$''']
+
+[[rules]]
+id = "aws-sso-start-url"
+description = "The start URL of a real IAM Identity Center instance"
+regex = '''\b([a-z0-9-]+)\.awsapps\.com'''
+secretGroup = 1
+[[rules.allowlists]]
+regexes = ['''^example$''']

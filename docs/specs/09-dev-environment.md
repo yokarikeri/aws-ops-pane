@@ -16,6 +16,8 @@
 | DEV-06 | 依存方向を検査する | `tests/test_architecture.py` が、[AGENTS.md](../../AGENTS.md) の表に反する import を検出して失敗する | 01 |
 | DEV-07 | Emulator による結合テストは任意 | 互換性が確認できた操作に限り、明示的に指定したときだけ実行される。既定のテスト実行には含めない | 01 (判断)、02 以降 (実装) |
 | DEV-09 | コミット前の検査 | `mise run setup` を実行したリポジトリでは、コミットの前に `mise run check` が走り、失敗するとコミットされない | 01 |
+| DEV-10 | 公開前の点検 | push の前と CI で `mise run secrets` が走り、認証情報か実在の AWS の ID が履歴にあれば失敗する | — |
+| DEV-11 | CI | `main` への push とプルリクエストで、`mise run secrets` と `mise run check` が実行される | — |
 | DEV-08 | 配布 | `uv tool install` で `aws-ops-pane` コマンドが導入できる | 04 |
 
 ## 3. 設計
@@ -28,6 +30,7 @@
 | Python 3.14.10 | mise | `UV_PYTHON_DOWNLOADS=never` を設定し、uv に別の Python を取得させない |
 | uv | mise | 依存管理、仮想環境、実行 |
 | ruff | mise | 整形と Lint。開発依存には入れない (バージョンを 1 か所で決める) |
+| gitleaks | mise | 機密情報の検査 (§3.3.2) |
 | mypy、pytest など | uv (開発依存) | `uv run` で実行 |
 
 `latest` 指定のツールは `mise lock` でロックし、`mise.lock` をコミットする。更新は `mise upgrade` の後に `mise lock` で行う。
@@ -112,6 +115,7 @@ markers = ["emulator: starts a private AWS Emulator (opt-in)"]
 | `mise run test` | `uv run pytest` (最大 12 並列) |
 | `mise run test:emulator` | AWS Emulator を使う結合テスト (§3.6)。`check` には含めない |
 | `mise run check` | `lint`、`typecheck`、`test` をすべて実行 |
+| `mise run secrets` | 認証情報と実在の AWS の ID を、全履歴とステージ済みの変更から探す (1 秒ほど) |
 
 ### 3.3.1 コミット前フック
 
@@ -119,6 +123,18 @@ markers = ["emulator: starts a private AWS Emulator (opt-in)"]
 
 - 急ぐときは `git commit --no-verify` で飛ばせる。ただし、完了扱いにする前に `mise run check` を通すこと。
 - テストが増えてコミットが遅くなったら、フックで実行する範囲を見直す。
+
+### 3.3.2 push 前フック
+
+`.githooks/pre-push` が `mise run secrets` を実行する。規則は `.gitleaks.toml` で、gitleaks の既定の規則に、AWS アカウント ID、リソース ID、SSO の開始 URL を足している。
+
+- 例示に使う値 (`123456789012`、`i-0123456789abcdef0`、`example.awsapps.com` など) だけを許可する。新しい例示が要るときも、まずこれらを使う。
+- プロファイル名、SSO セッション名、個人名は機械では見分けられない。コミットの前に差分を目で確かめる。
+- 見つかったら、push する前に、その値を含むコミットを直す。push した後に見つかった認証情報は、履歴から消すより先に無効にする。
+
+### 3.3.3 CI
+
+`.github/workflows/check.yml` が、ローカルのフックと同じ検査を GitHub Actions で行う。AWS の認証情報は渡さない。アクションはコミットのハッシュで固定する。Emulator の結合テストは含めない。
 
 ### 3.4 テストの構成
 
@@ -260,7 +276,6 @@ moto とは別の実装で API の操作を確かめる、任意の結合テス�
 - 手動で使うときは、先に `aws sts get-caller-identity` が `000000000000` を返すことを確認する。それ以外なら実 AWS に向いているので中止する。
 - 実行ごとに生成される設定・認証情報・証明書はコミットしない。TLS 検証は無効にしない。
 - 更新は `mise run emulator:update` (`scripts/update-aws-emulator.sh`) で行う。パッケージ・署名・公開鍵を取得し、鍵のフィンガープリント (`98BC F336 A3BE 53B7 34E9 67C5 2E5B F49B D940 F624`) と署名を検証してから、`sudo apt-get install` する。`-- --check` を付けると検証だけを行う。起動中の Emulator があると止まる (更新で状態が消えるため)。
-- 更新は確認なしで行ってよい (2026-11-17 にユーザーが許可)。
 
 ### 3.7 配布
 
@@ -285,6 +300,6 @@ moto とは別の実装で API の操作を確かめる、任意の結合テス�
 
 ## 5. 決定事項と保留
 
-- 未定: CI の導入。必要になった時点で検討する。
 - 未決: カバレッジの計測と目標値。実装が進んだ時点で、必要そうなら `pytest-cov` などを入れる。
 - 決定: コミット前フックで `mise run check` を実行する (DEV-09)。
+- 決定: 公開に合わせて、push 前の機密情報の検査と CI を入れる (DEV-10、DEV-11。2026-12-25)。

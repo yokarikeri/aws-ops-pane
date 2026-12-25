@@ -5,14 +5,21 @@
 
 ## 作業の進め方 (簡易 SDD)
 
-1. **現在地を確認する。** [tasks/README.md](tasks/README.md) で進行中フェーズを確認し、そのフェーズの `plan.md` と `todo.md` を読む。
+1. **現在地を確認する。** [tasks/README.md](tasks/README.md) で進行中フェーズを確認し、そのフェーズの `plan.md` と `todo.md` を読む。進行中のフェーズが無ければ、同じ文書の「フェーズの外の変更」に従う。
 2. **仕様を先に読む。** タスクが参照する `docs/specs/*.md` の要件 ID (例: `RES-03`) と受け入れ基準を確認する。
 3. **仕様が先、実装が後。** 振る舞いを変える・足すときは、同じ変更の中で仕様を先に更新する。仕様に無い振る舞いを実装だけに入れない。
 4. **実装とテストを一緒に書く。** 受け入れ基準はテストで担保する。
 5. **`mise run check` を通す。** 通らない状態で完了扱いにしない。
 6. **記録する。** `todo.md` のチェックを更新する。スコープ外で見つけた作業は `backlog.md` へ、次回以降に効く気づきは `lessons.md` へ書く。
+7. **コミットして push する。** 下の「コミットと push」に従う。
 
-1 タスク = 1 コミットを目安にする。コミットメッセージは Conventional Commits 形式 (`feat(core): ...`) で、末尾にタスク ID を入れる (例: `(P1-05)`)。
+### コミットと push
+
+- 1 タスク = 1 コミットを目安にする。メッセージは Conventional Commits 形式 (`feat(core): ...`) で、フェーズのタスクなら末尾にタスク ID を入れる (例: `(P1-05)`)。
+- **このリポジトリは公開している。** push した内容は、後で消しても取り戻せない。コミットの前に差分を見て、下の「安全ルール」の実在の値が無いことを確かめる。プロファイル名や個人名は、自動の検査では見つからない。
+- メンテナーは `main` に直接 push する。時期は、利用者が使える状態になった区切り (タスクや修正の完了時) と、作業を終えるとき。作りかけの状態は push しない。それ以外の人は、フォークからプルリクエストを出す。
+- push の後に CI の結果を見る (`gh run watch`)。失敗したら、次の作業より先に直す。
+- push 済みの履歴は書き換えない (`--force` を使わない)。フックを `--no-verify` で飛ばした状態で push しない。
 
 ## コマンド
 
@@ -21,6 +28,7 @@
 | ツール導入          | `mise install`                                                  |
 | 依存導入            | `mise run setup`                                                |
 | 品質ゲート (必須)   | `mise run check`                                                |
+| 機密情報の検査      | `mise run secrets`                                              |
 | 整形 + 自動修正     | `mise run format`                                               |
 | テストのみ          | `mise run test` (絞り込み: `uv run pytest tests/core -k graph`) |
 | 起動                | `mise run run -- --profile <name>`                              |
@@ -28,7 +36,7 @@
 | Emulator の結合テスト | `mise run test:emulator` (任意。専用の Emulator を起動して止める) |
 | AWS Emulator の更新 | `mise run emulator:update` (検証のみなら `-- --check`)          |
 
-コミット前フック (`.githooks/pre-commit`) が `mise run check` を実行する。`mise run setup` で有効になる。
+コミット前フックが `mise run check` を、push 前フックが `mise run secrets` を実行する (`.githooks/`)。`mise run setup` で有効になる。CI も同じ 2 つを実行する。
 
 依存の追加は `uv add <pkg>` / `uv add --dev <pkg>`。`pyproject.toml` を手で編集した場合は `uv lock` を実行する。
 
@@ -67,14 +75,13 @@
 
 ## 安全ルール (必ず守る)
 
-- **実 AWS に対して変更系 API を実行しない。** 開発・テストでの AWS 呼び出しは moto、botocore `Stubber`、AWS Emulator に限る。例外として、検証用メンバーアカウントでは、検証に必要なリソースの作成・変更・削除をエージェントが行ってよい (2026-12-23 にユーザーが許可)。実行前に `aws sts get-caller-identity` でアカウントを確かめ、課金のあるリソースは確認が済んだらすぐ消す。管理アカウント、組織、IAM Identity Center の変更は含まない。
+- **実 AWS に対して変更系 API を実行しない。** 開発・テストでの AWS 呼び出しは moto、botocore `Stubber`、AWS Emulator に限る。例外は、アカウントの持ち主が明示的に許可した検証用メンバーアカウントで、検証に必要なリソースを作成・変更・削除する場合だけ。エージェントへの継続的な許可は `CLAUDE.local.md` に書く。実行前に `aws sts get-caller-identity` でアカウントを確かめ、課金のあるリソースは確認が済んだらすぐ消す。管理アカウント、組織、IAM Identity Center の変更は含まない。
 - AWS Emulator を使う前に `aws sts get-caller-identity` がアカウント `000000000000` を返すことを確認する。それ以外なら実 AWS に向いているので中止する。
 - TLS 検証を無効化しない (`verify=False`、`--no-verify-ssl` は禁止)。
 - 実在のアカウント ID、ARN、プロファイル名、SSO セッション名、認証情報をコード・テスト・ドキュメント・コミットに含めない。例示には `123456789012` と架空の名前を使う。
-- このリポジトリは公開している。コミットした内容は、後で消しても取り戻せないものとして扱う。
 - `.aws-emulator/` と監査ディレクトリの中身をコミットしない。
-- `scripts/verify-env/` は、ユーザーが実アカウントに手動確認用のリソースを作るためのもの ([docs/manual-verification.md](docs/manual-verification.md))。エージェントが実行してよい相手は、AWS Emulator と検証用メンバーアカウントだけ (`create-member-account.sh` は管理アカウントを変更するので除く)。
-- AWS Emulator の更新は、`scripts/update-aws-emulator.sh` で行ってよい (2026-11-17 にユーザーが許可)。`sudo` がパスワードを求める環境では実行できないので、その場合はユーザーに依頼する。
+- `scripts/verify-env/` は、ユーザーが実アカウントに手動確認用のリソースを作るためのもの ([docs/manual-verification.md](docs/manual-verification.md))。エージェントが実行してよい相手は、AWS Emulator と、上の許可がある検証用メンバーアカウントだけ (`create-member-account.sh` は管理アカウントを変更するので除く)。
+- AWS Emulator の更新は、`scripts/update-aws-emulator.sh` で行う。`sudo` を使うので、エージェントは、継続的な許可が無ければ先に尋ねる。`sudo` がパスワードを求める環境では実行できないので、その場合はユーザーに依頼する。
 
 ## コーディング規約
 
