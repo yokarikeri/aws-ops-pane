@@ -260,6 +260,32 @@ moto とは別の実装で API の操作を確かめる、任意の結合テス�
 
 判定が変わる条件: `RebootInstances` は、fail のトレースが pass になること。ほかの条件やアクションを持つルールは判定していない。インスタンスの起動・停止は、結合テストには含めず、moto と実機で確かめる。
 
+**互換性チェックの結果: Phase 07 で増えた操作 (2026-12-25)**
+
+同じ手順で判定した。対象は確認時点の最新リリース v1.0.1388 (レポートのコミット `928670c4`、採点 2026-12-25、sha256 `a1455b84…ada09d59`)、トレース集のコミットは `f50b34c6`。開発機は 1.0.1386 で、2 つ古い。
+
+| 操作 | 判定 | 根拠のトレース |
+| --- | --- | --- |
+| `ec2:DescribeInternetGateways` | WILL WORK | `ec2/op-contract-describeInternetGateways` |
+| `ec2:DescribeNatGateways` | WILL WORK | `ec2/describe-nat-gateways-contract`、`ec2/create-nat-gateway` |
+| `ec2:DescribeVpcEndpoints` | WILL WORK | `ec2/op-contract-describe-vpc-endpoints` |
+| `ec2:DescribeTransitGateways` | WILL WORK | `ec2/transit-gateway-cidr-add-remove-and-tag-filter-reflected` |
+| `ec2:DescribeLaunchTemplates` | WILL WORK | `ec2/op-contract-describe-launch-templates` |
+| `ec2:DescribeLaunchTemplateVersions` (`$Default`、`$Latest`) | WILL WORK | `ec2/op-contract-describe-launch-template-versions`、`ec2/asgssh-launch-template-latest-and-default-resolve-to-different-versions` |
+| `autoscaling:DescribeAutoScalingGroups` | WILL WORK | `autoscaling/create-group-describes-each-member-as-it-was-set` |
+| `autoscaling:CreateOrUpdateTags` | WILL WORK | `autoscaling/op-contract-createOrUpdateTags` |
+| `autoscaling:DeleteTags` (値の指定なし) | WILL WORK | `autoscaling/delete-tags-by-key-alone-removes-tag-and-wrong-value-keeps-it` |
+| `acm:ListCertificates` (`keyTypes`) | WILL WORK | `acm/list-certificates-key-type-filter-excludes-others` |
+| `acm:DescribeCertificate` | WILL WORK | `acm/op-contract-describeCertificate`、`acm/request-certificate-dns-validation-resource-record` |
+| `acm:ListTagsForCertificate`、`acm:AddTagsToCertificate` | WILL WORK | `acm/add-tags-and-list-tags` |
+| `acm:RemoveTagsFromCertificate` (値の指定なし) | **WILL NOT WORK** (UNVERIFIED) | 値を指定しないトレースなし |
+| `route53:ListHostedZones`、`route53:GetHostedZone` | **WILL NOT WORK** (FAILING_TRACE) | `route53/list-hosted-zones-entry-matches-get-hosted-zone-for-public-and-private-zones` が fail |
+| `route53:ListTagsForResources` | WILL WORK | `route53/tags-add-list-change-remove` |
+| `route53:ListResourceRecordSets` | WILL WORK | `route53/rrset-alias-excludes-ttl-and-resource-records` |
+| `route53:ChangeTagsForResource` | WILL WORK | `route53/tags-add-list-change-remove`、`route53/tags-for-resource-hosted-zone` |
+
+判定が変わる条件: ホストゾーンは、上のトレースが pass になること。`RemoveTagsFromCertificate` は、キーだけを渡すトレースがトレース集に入り、pass になること。ホストゾーンは結合テストから外し、moto で確かめる。
+
 新しい操作は、使う時点で同じ手順を最新リリースで行って確認する。
 
 **テストの構成 (`tests/emulator/`)**
@@ -271,7 +297,7 @@ moto とは別の実装で API の操作を確かめる、任意の結合テス�
 
 **使うときの決まり**
 
-- 確かめる対象は、上の表で WILL WORK の操作だけにする。AMI (`ec2.image`) の取得は外し、moto と `Stubber` で検証する。
+- 確かめる対象は、上の表で WILL WORK の操作だけにする。AMI (`ec2.image`) とホストゾーン (`route53.hosted-zone`) の取得は外し、moto と `Stubber` で検証する。
 - Emulator の制約: アカウントは `000000000000` の 1 つ、リージョンごとの分離なし、状態はメモリ上のみ、リクエストを拒否しない (権限不足の経路は試せない)。AWS との照合は `us-west-2` だけで行われているので、テストもこのリージョンを使う。
 - 手動で使うときは、先に `aws sts get-caller-identity` が `000000000000` を返すことを確認する。それ以外なら実 AWS に向いているので中止する。
 - 実行ごとに生成される設定・認証情報・証明書はコミットしない。TLS 検証は無効にしない。

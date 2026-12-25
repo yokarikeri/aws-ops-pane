@@ -79,7 +79,7 @@ def connection(emulator: Path) -> Connection:
         patch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(emulator / "emulator_credentials"))
         clients, context = connect(find_profile("default"), REGION, Settings())
         # Clients read the endpoint and the credentials when they are created.
-        for service in ("sts", "iam", "ec2", "elbv2"):
+        for service in ("sts", "iam", "ec2", "elbv2", "autoscaling", "acm", "route53"):
             endpoint = clients.client(service).meta.endpoint_url
             assert endpoint == f"https://127.0.0.1:{emulator.name}", endpoint
     assert context.account_id == EMULATOR_ACCOUNT, "not the emulator: refusing to continue"

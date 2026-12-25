@@ -45,6 +45,8 @@ VERIFIED = {
     "ModifyRule",
     "DeleteRule",
     "SetRulePriorities",
+    "CreateOrUpdateTags",
+    "AddTagsToCertificate",
 }
 
 type Change = Callable[[ResourceKey, dict[str, Any]], list[str]]
@@ -113,6 +115,39 @@ def test_security_group_rules(connection: Connection, vpc: str, change: Change) 
         "CreateTags",
     ]
     assert change(key, {"tags": {}}) == ["DeleteTags"]
+
+
+def test_scaling_group_tags(connection: Connection, vpc: str, change: Change) -> None:
+    ec2, autoscaling = (connection[0].client(name) for name in ("ec2", "autoscaling"))
+    subnet = ec2.create_subnet(VpcId=vpc, CidrBlock="10.50.200.0/24")["Subnet"]["SubnetId"]
+    images = ec2.describe_images(
+        Owners=["amazon"], Filters=[{"Name": "name", "Values": ["al2023-ami-*-x86_64"]}]
+    )["Images"]
+    template = ec2.create_launch_template(
+        LaunchTemplateName="edit",
+        LaunchTemplateData={"InstanceType": "t3.micro", "ImageId": images[0]["ImageId"]},
+    )["LaunchTemplate"]["LaunchTemplateId"]
+    autoscaling.create_auto_scaling_group(
+        AutoScalingGroupName="edit",
+        MinSize=0,
+        MaxSize=0,
+        LaunchTemplate={"LaunchTemplateId": template},
+        VPCZoneIdentifier=subnet,
+        Tags=[{"Key": "team", "Value": "web", "PropagateAtLaunch": True}],
+    )
+    key = ResourceKey("autoscaling.group", "edit")
+    assert change(key, {"tags": {"team": "api", "cost": "1"}}) == ["CreateOrUpdateTags"]
+    groups = autoscaling.describe_auto_scaling_groups(AutoScalingGroupNames=["edit"])
+    tags = groups["AutoScalingGroups"][0]["Tags"]
+    assert {tag["Key"]: tag["PropagateAtLaunch"] for tag in tags} == {"team": True, "cost": False}
+    assert change(key, {"tags": {"cost": "1"}}) == ["DeleteTags"]
+
+
+def test_certificate_tags(connection: Connection, change: Change) -> None:
+    acm = connection[0].client("acm")
+    arn = acm.request_certificate(DomainName="edit.example.com", ValidationMethod="DNS")
+    key = ResourceKey("acm.certificate", arn["CertificateArn"])
+    assert change(key, {"tags": {"team": "web"}}) == ["AddTagsToCertificate"]
 
 
 def test_targets_and_tags(connection: Connection, vpc: str, change: Change) -> None:

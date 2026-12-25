@@ -1,7 +1,7 @@
 """The app's read path against AWS Emulator (DEV-07). Run with ``mise run test:emulator``.
 
 Only operations judged to work are read (docs/specs/09-dev-environment.md §3.6), so the
-AMI adapter is left out; moto covers it.
+AMI and hosted zone adapters are left out; moto covers them.
 """
 
 import pytest
@@ -12,13 +12,13 @@ from aws_ops_pane.core.graph import LoadState, ResourceGraph
 from aws_ops_pane.core.model import ResourceKey
 from aws_ops_pane.core.normalize import fingerprint
 from aws_ops_pane.core.registry import AdapterRegistry, registry
-from tests.aws_stack import Stack
+from tests.aws_stack import USER_DATA, Stack
 from tests.emulator.conftest import Connection
 from tests.resources.helpers import cell
 
 pytestmark = pytest.mark.emulator
 
-UNVERIFIED_TYPES = {"ec2.image"}
+UNVERIFIED_TYPES = {"ec2.image", "route53.hosted-zone"}
 
 
 @pytest.fixture(scope="module")
@@ -76,6 +76,47 @@ def test_load_balancing(graph: ResourceGraph, stack: Stack) -> None:
     assert [item["Target"]["Id"] for item in health] == [stack.instance]
 
 
+def test_gateways(graph: ResourceGraph, stack: Stack) -> None:  # CAT-06
+    table = {
+        "route_internet_gateways": stack.internet_gateway,
+        "vpc_endpoints": stack.endpoint,
+    }
+    for relation, target in table.items():
+        assert _refs(graph, "ec2.route-table", stack.route_table, relation) == {target}
+    assert _refs(graph, "ec2.nat-gateway", stack.nat_gateway, "subnet") == {stack.subnets[0]}
+    assert _refs(graph, "ec2.internet-gateway", stack.internet_gateway, "vpc") == {stack.vpc}
+    transit = ResourceKey("ec2.transit-gateway", stack.transit_gateway)
+    assert cell(graph, transit, "description") == "hub"
+
+
+def test_scaling_group_and_launch_template(
+    connection: Connection, graph: ResourceGraph, stack: Stack
+) -> None:  # CAT-07
+    group = ResourceKey("autoscaling.group", stack.scaling_group)
+    assert cell(graph, group, "max_size") == 2
+    assert cell(graph, group, "tags") == ["team=web"]
+    assert _refs(graph, group.type_id, group.id, "launch_templates") == {stack.launch_template}
+    template = graph.get(ResourceKey("ec2.launch-template", stack.launch_template))
+    adapter = registry.get("ec2.launch-template")
+    assert template is not None and adapter is not None
+    details = enrich(adapter, *connection, template)
+    (version,) = details["Versions"]
+    assert version["HasUserData"] is True
+    assert USER_DATA not in str(details)
+
+
+def test_certificate_details(
+    connection: Connection, graph: ResourceGraph, stack: Stack
+) -> None:  # CAT-07
+    adapter = registry.get("acm.certificate")
+    res = graph.get(ResourceKey("acm.certificate", stack.certificate))
+    assert adapter is not None and res is not None
+    res.extra = enrich(adapter, *connection, res)
+    assert res.extra["Tags"] == {"team": "web"}
+    (table,) = adapter.detail_tables(res, graph)
+    assert {row[0] for row in table.rows} == {"www.example.com", "example.com"}
+
+
 def test_role_details(connection: Connection, graph: ResourceGraph, stack: Stack) -> None:
     role = graph.get(ResourceKey("iam.role", stack.role))
     adapter = registry.get("iam.role")
@@ -90,8 +131,8 @@ def test_role_details(connection: Connection, graph: ResourceGraph, stack: Stack
 def test_fetching_by_id_sees_the_same_state(connection: Connection, graph: ResourceGraph) -> None:
     """RES-10, RES-11."""
     for adapter in registry.all():
-        if adapter.type_id in UNVERIFIED_TYPES or adapter.type_id == "iam.role":
-            continue  # GetRole returns more than ListRoles
+        if adapter.type_id in {*UNVERIFIED_TYPES, "iam.role", "acm.certificate"}:
+            continue  # the lists leave out the tags
         listed = graph.resources(adapter.type_id)[0]
         found = fetch_current(registry, *connection, [listed.key])
         assert fingerprint(adapter, found[listed.key]) == fingerprint(adapter, listed), listed.key
