@@ -21,7 +21,7 @@ from aws_ops_pane.tui.screens.detail import DetailScreen
 from aws_ops_pane.tui.screens.dialogs import ConfirmScreen, HelpScreen, PickerScreen
 from aws_ops_pane.tui.screens.main import BREADCRUMB_SEPARATOR
 from aws_ops_pane.tui.services import AwsServices
-from aws_ops_pane.tui.widgets.bars import context_text
+from aws_ops_pane.tui.widgets.bars import context_text, region_name
 from aws_ops_pane.tui.widgets.resource_table import ResourceTable
 from aws_ops_pane.tui.widgets.sidebar import Sidebar
 from aws_ops_pane.tui.widths import ELLIPSIS
@@ -73,13 +73,13 @@ async def test_start_connects_loads_and_shows_the_first_view() -> None:  # TUI-0
         assert services.loads == 1
         bar = static_text(app, "#context-bar")
         for expected in (
-            "dev",
-            "123456789012 (dev-acct)",
-            "ap-northeast-1",
+            "Asia Pacific (Tokyo)",
+            "dev-acct (123456789012)",
+            "Admin/alice",
             "UTC",
-            "2026-11-16 Mon",
         ):
             assert expected in bar
+        assert "2026" not in bar and "aws-ops-pane" not in bar
         assert static_text(app, "#breadcrumb") == "VPCs"
         assert static_text(app, "#count") == "2 / 2"
         assert row_ids(app) == ["vpc-2", "vpc-1"]  # sorted by name: dev, main
@@ -216,7 +216,6 @@ async def test_refresh_reloads_and_keeps_the_cursor() -> None:  # TUI-08, RES-08
         assert services.loads == 2
         assert app.main.graph is not old_graph
         assert table_of(app).current_key == before
-        assert "⟳" in static_text(app, "#context-bar")
 
 
 async def test_keyboard_navigation_keys() -> None:  # TUI-02
@@ -338,7 +337,7 @@ async def test_help_lists_the_real_bindings() -> None:  # TUI-14
         assert isinstance(screen, HelpScreen)
         entries = dict(screen._entries)
         assert entries["/"] == "Filter" and entries["^R"] == "Refresh" and entries["r"] == "Related"
-        assert entries["G"] == "Go to the last row" and entries["p"] == "Profile / Region"
+        assert entries["G End"] == "Go to the last row" and entries["p"] == "Profile / Region"
         await pilot.press("p")  # app-level keys must not act underneath a dialog
         await pilot.pause()
         assert app.screen is screen
@@ -368,7 +367,7 @@ async def test_picker_when_no_profile_is_known() -> None:  # CTX-01, CTX-02, CTX
         await settle(app, pilot)
         assert on_main(app)
         assert services.connects == [("static-no-region", "us-east-1", False)]
-        assert "us-east-1" in static_text(app, "#context-bar")
+        assert "US East (N. Virginia)" in static_text(app, "#context-bar")
 
 
 async def test_picker_navigation_keys_and_cancel() -> None:  # CTX-01
@@ -421,7 +420,7 @@ async def test_switching_context_discards_graph_and_history() -> None:  # CTX-08
         await pilot.press("e", "u", "enter")  # eu-west-1
         await settle(app, pilot)
         assert services.connects[-1] == ("dev", "eu-west-1", False)
-        assert "eu-west-1" in static_text(app, "#context-bar")
+        assert "Europe (Ireland)" in static_text(app, "#context-bar")
         assert app.main.nav.depth == 1 and static_text(app, "#breadcrumb") == "VPCs"
         assert services.state.last_context.region == "eu-west-1"
 
@@ -496,7 +495,7 @@ async def test_unknown_profile_and_load_failure_are_reported() -> None:  # CTX-0
     async with app.run_test(size=SIZE) as pilot:
         await settle(app, pilot)
         assert app.connection is not None and app.main.graph is None
-        assert "⟳" not in static_text(app, "#context-bar")
+        assert "Loading" not in static_text(app, "#context-bar")
 
 
 async def test_read_only_flag_is_shown() -> None:  # CTX-09
@@ -550,34 +549,61 @@ async def test_context_bar_keeps_the_essentials_when_narrow() -> None:  # CTX-05
     async with app.run_test(size=(110, 24)) as pilot:
         await settle(app, pilot)
         wide = static_text(app, "#context-bar")
-        assert "aws-ops-pane" in wide and "⟳" in wide and "UTC" in wide
-        for width in (80, 60, 50):
+        assert "Asia Pacific (Tokyo)" in wide and "UTC" in wide
+        for width in (60, 54):
             await pilot.resize_terminal(width, 24)
             await settle(app, pilot)
             bar = static_text(app, "#context-bar")
             assert cell_len(bar) <= width - 2  # padding
-            for essential in ("dev", "123456789012", "ap-northeast-1", "READ-ONLY"):
+            for essential in ("Adm", "123456789012", "ap-northeast-1", "READ-ONLY"):
                 assert essential in bar
-            assert "aws-ops-pane" not in bar
         await pilot.resize_terminal(110, 24)
         await settle(app, pilot)
         assert static_text(app, "#context-bar") == wide
 
 
-def test_context_bar_shortens_a_long_profile_before_the_region() -> None:  # CTX-05, TUI-11
+def test_context_bar_shortens_the_caller_last() -> None:  # CTX-05, TUI-11
     context = AwsContext(
-        "a-very-long-profile-name-for-production",
+        "dev",
         "eu-west-1",
         "123456789012",
-        caller_arn="",
+        caller_arn="arn:aws:sts::123456789012:assumed-role/a-very-long-role-name/alice",
         account_name="shared",
     )
-    full = context_text(context, width=200)
-    assert context.profile in full and "(shared)" in full
-    short = context_text(context, width=45)
-    assert cell_len(short) <= 45
-    assert short.startswith("a-very") and ELLIPSIS in short
-    assert short.endswith("123456789012 │ eu-west-1") and "shared" not in short
+
+    def bar(width: int) -> str:
+        text = context_text(context, loading=True, width=width).plain
+        assert cell_len(text) <= width
+        return text
+
+    caller = "a-very-long-role-name/alice"
+    full = f"Europe (Ireland) │ shared (123456789012) │ {caller} │ UTC │ Loading…"
+    assert bar(200) == full
+    assert bar(cell_len(full) - 1) == full.replace("Europe (Ireland)", "eu-west-1")
+    assert bar(65) == f"eu-west-1 │ shared (123456789012) │ {caller}"
+    short = bar(45)
+    assert short.startswith("eu-west-1 │ 123456789012 │ a-very")
+    assert ELLIPSIS in short and short.endswith("alice")
+
+
+def test_region_without_a_name_is_shown_by_its_code() -> None:  # CTX-05
+    assert region_name("ap-northeast-1") == "Asia Pacific (Tokyo)"
+    assert region_name("xx-new-1") == "xx-new-1"
+
+
+async def test_regions_are_found_by_name() -> None:  # CTX-02
+    services = FakeServices()
+    app = make_app(services, profile="static-no-region", region=None)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        options = app.screen.query_one(OptionList)
+        assert str(options.get_option_at_index(0).prompt).split("  ") == [
+            "ap-northeast-1",
+            "Asia Pacific (Tokyo)",
+        ]
+        await pilot.press(*"ireland", "enter")
+        await settle(app, pilot)
+        assert services.connects == [("static-no-region", "eu-west-1", False)]
 
 
 async def test_sidebar_folds_on_a_narrow_terminal() -> None:  # TUI-11

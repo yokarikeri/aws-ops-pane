@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import cast
 
 import pytest
 from botocore.exceptions import (
@@ -12,9 +13,12 @@ from botocore.exceptions import (
 )
 from moto import mock_aws
 
+from aws_ops_pane.aws.clients import ClientFactory
 from aws_ops_pane.aws.context import (
+    AwsContext,
     ProfileInfo,
     ProfileKind,
+    _registered_name,
     connect,
     find_profile,
     list_profiles,
@@ -170,7 +174,7 @@ def test_connect_identifies_the_caller(profiles: dict[str, ProfileInfo]) -> None
     assert context.region == "ap-northeast-1" == clients.region
     assert context.account_id == "123456789012"  # moto's account
     assert context.caller_arn.startswith("arn:aws:")
-    assert context.account_name == "dev" == context.account_label
+    assert context.account_text == "dev (123456789012)"
     assert context.protected and context.read_only
 
 
@@ -179,6 +183,54 @@ def test_connect_read_only_flag_and_no_rule(profiles: dict[str, ProfileInfo]) ->
     _, context = connect(profiles["static"], "us-east-1", Settings(), read_only=True)
     assert context.read_only and not context.protected
     assert context.account_name is None
+
+
+class _NameClients:
+    """Answers with the given account name and alias; None means not permitted."""
+
+    def __init__(self, name: str | None, alias: str | None) -> None:
+        self._name, self._alias = name, alias
+
+    def client(self, _service: str) -> _NameClients:
+        return self
+
+    def get_account_information(self) -> dict[str, str]:
+        if self._name is None:
+            raise RuntimeError("denied")
+        return {"AccountName": self._name}
+
+    def list_account_aliases(self) -> dict[str, list[str]]:
+        if self._alias is None:
+            raise RuntimeError("denied")
+        return {"AccountAliases": [self._alias]}
+
+
+@pytest.mark.parametrize(
+    ("name", "alias", "expected"),
+    [("dev", "dev-alias", "dev"), (None, "dev-alias", "dev-alias"), (None, None, None)],
+)
+def test_account_name_falls_back_to_the_alias(
+    name: str | None, alias: str | None, expected: str | None
+) -> None:  # CTX-11
+    assert _registered_name(cast(ClientFactory, _NameClients(name, alias))) == expected
+
+
+@pytest.mark.parametrize(
+    ("arn", "label"),
+    [
+        (
+            "arn:aws:sts::123456789012:assumed-role/AWSReservedSSO_my-admin_0123456789abcdef/alice",
+            "my-admin/alice",
+        ),
+        ("arn:aws:sts::123456789012:assumed-role/Deploy/ci", "Deploy/ci"),
+        ("arn:aws:sts::123456789012:assumed-role/Deploy/botocore-session-1700000000", "Deploy"),
+        ("arn:aws:iam::123456789012:user/team/alice", "alice"),
+        ("arn:aws:iam::123456789012:root", "root"),
+        ("", "my-profile"),
+    ],
+)
+def test_caller_label(arn: str, label: str) -> None:  # CTX-05
+    assert AwsContext("my-profile", "us-east-1", "123456789012", arn).caller_label == label
 
 
 def test_connect_with_unknown_profile_fails() -> None:  # CTX-04

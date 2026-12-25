@@ -1,21 +1,22 @@
 """One-line bars: the context bar at the top and the key hints at the bottom."""
 
 from collections.abc import Iterable
-from datetime import datetime
 
 from rich.cells import cell_len
 from textual import events
 from textual.binding import Binding, BindingType
+from textual.content import Content
 from textual.widgets import Static
 
 from aws_ops_pane.aws.context import AwsContext
 from aws_ops_pane.core.i18n import t
-from aws_ops_pane.core.timefmt import fmt_dt, tz_label
+from aws_ops_pane.core.timefmt import tz_label
 from aws_ops_pane.tui.widths import truncate
 
 SEPARATOR = " │ "
 _HINT_SEPARATOR = "  "
-_MIN_PROFILE = 8
+_MIN_CALLER = 8
+_STYLES = {"read_only": "bold $text-warning", "protected": "bold $text-warning"}
 _HINT_RANK = (
     "help",
     "filter",
@@ -29,58 +30,59 @@ _HINT_RANK = (
     "copy",
     "sort",
     "columns",
+    "history",
     "back",
     "quit",
 )
 """Main screen actions, most important first. Others are dropped from the right."""
 
 
-def context_text(
-    context: AwsContext | None,
-    *,
-    loading: bool = False,
-    fetched_at: datetime | None = None,
-    width: int | None = None,
-) -> str:
-    """Profile, account, region and the marks are always kept (CTX-05, CTX-09).
+def region_name(code: str) -> str:
+    """The name in the display language; the code itself for a region we have no name for."""
+    key = f"region.{code}"
+    name = t(key)
+    return code if name == key else name
 
-    The rest is dropped, least important first, until the text fits in `width` cells.
+
+def context_text(
+    context: AwsContext | None, *, loading: bool = False, width: int | None = None
+) -> Content:
+    """Where we are and as whom, in the wording of the Management Console (CTX-05).
+
+    The account ID, the region and the marks are always kept (CTX-09). The rest is
+    shortened or dropped, least important first, until the text fits in `width` cells.
     """
-    title = t("app.title")
-    parts = [title]
+    parts: dict[str, str] = {}
     if context is None:
-        parts.append(t("context.none"))
+        parts["none"] = t("context.none")
     else:
-        account = context.account_id
-        if context.account_label:
-            account = f"{account} ({context.account_label})"
-        parts += [context.profile, account, context.region]
+        parts["region"] = region_name(context.region)
+        parts["account"] = context.account_text
+        parts["caller"] = context.caller_label
         if context.read_only:
-            parts.append(t("context.read_only"))
+            parts["read_only"] = t("context.read_only")
         if context.protected:
-            parts.append(t("context.protected"))
-    zone = tz_label()
-    parts.append(zone)
-    status = ""
+            parts["protected"] = t("context.protected")
+    parts["zone"] = tz_label()
     if loading:
-        status = t("status.loading")
-    elif fetched_at is not None:
-        status = "⟳ " + fmt_dt(fetched_at)
-    if status:
-        parts.append(status)
-    if width is not None:
-        for optional in (title, status, zone):
-            if cell_len(SEPARATOR.join(parts)) <= width:
-                break
-            if optional:
-                parts.remove(optional)
-        if context is not None and cell_len(SEPARATOR.join(parts)) > width:
-            parts[1] = context.account_id  # without the label; the title is gone by now
-            excess = cell_len(SEPARATOR.join(parts)) - width
-            if excess > 0:
-                room = max(cell_len(context.profile) - excess, _MIN_PROFILE)
-                parts[0] = truncate(context.profile, room, "middle")
-    return SEPARATOR.join(parts)
+        parts["loading"] = t("status.loading")
+
+    def excess() -> int:
+        return 0 if width is None else cell_len(SEPARATOR.join(parts.values())) - width
+
+    if context is not None and excess() > 0:
+        parts["region"] = context.region
+    for optional in ("loading", "zone"):
+        if excess() > 0:
+            parts.pop(optional, None)
+    if context is not None and excess() > 0:
+        parts["account"] = context.account_id
+        if (over := excess()) > 0:
+            room = max(cell_len(parts["caller"]) - over, _MIN_CALLER)
+            parts["caller"] = truncate(parts["caller"], room, "middle")
+    return Content(SEPARATOR).join(
+        Content.styled(text, _STYLES.get(name, "")) for name, text in parts.items()
+    )
 
 
 class ContextBar(Static):
@@ -88,32 +90,18 @@ class ContextBar(Static):
         super().__init__(context_text(None), id=id, markup=False)
         self._shown_context: AwsContext | None = None
         self._shown_loading = False
-        self._shown_fetched_at: datetime | None = None
 
-    def show(
-        self,
-        context: AwsContext | None,
-        *,
-        loading: bool = False,
-        fetched_at: datetime | None = None,
-    ) -> None:
+    def show(self, context: AwsContext | None, *, loading: bool = False) -> None:
         self._shown_context = context
         self._shown_loading = loading
-        self._shown_fetched_at = fetched_at
         self._refit()
 
     def on_resize(self, _event: events.Resize) -> None:
         self._refit()
 
     def _refit(self) -> None:
-        self.update(
-            context_text(
-                self._shown_context,
-                loading=self._shown_loading,
-                fetched_at=self._shown_fetched_at,
-                width=self.content_size.width or None,  # 0 before the first layout
-            )
-        )
+        width = self.content_size.width or None  # 0 before the first layout
+        self.update(context_text(self._shown_context, loading=self._shown_loading, width=width))
 
 
 def described(bindings: Iterable[BindingType]) -> list[Binding]:

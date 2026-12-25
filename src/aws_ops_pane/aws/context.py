@@ -19,6 +19,12 @@ log = logging.getLogger(__name__)
 
 FALLBACK_REGION = "us-east-1"
 _ROLE_ARN = re.compile(r"^arn:[^:]+:iam::(\d{12}):role/(?:.*/)?([^/]+)$")
+_ASSUMED_ROLE_ARN = re.compile(r"^arn:[^:]+:sts::\d*:assumed-role/([^/]+)/(.+)$")
+_USER_ARN = re.compile(
+    r"^arn:[^:]+:(?:iam|sts)::\d*:(?:(?:user|federated-user)/(?:.*/)?([^/]+)|(root))$"
+)
+_SSO_ROLE = re.compile(r"^AWSReservedSSO_(.+)_[0-9a-f]+$")
+_GENERATED_SESSION = "botocore-session-"
 _MAX_SOURCE_DEPTH = 8
 
 
@@ -51,9 +57,8 @@ class AwsContext:
     region: str
     account_id: str
     caller_arn: str
-    account_alias: str | None = None
     account_name: str | None = None
-    """Display name from the config file; preferred over the alias (CTX-11)."""
+    """From the config file, else the name or the alias that AWS knows (CTX-11)."""
     protected: bool = False
     read_only: bool = False
 
@@ -66,8 +71,25 @@ class AwsContext:
         )
 
     @property
-    def account_label(self) -> str | None:
-        return self.account_name or self.account_alias
+    def account_text(self) -> str:
+        """``name (ID)`` as in the Management Console, or just the ID."""
+        return account_text(self.account_id, self.account_name)
+
+    @property
+    def caller_label(self) -> str:
+        """Who we are, as in the Management Console: ``role/session`` or the user name."""
+        if match := _ASSUMED_ROLE_ARN.match(self.caller_arn):
+            role, session = match.groups()
+            if sso := _SSO_ROLE.match(role):
+                role = sso.group(1)
+            return role if session.startswith(_GENERATED_SESSION) else f"{role}/{session}"
+        if match := _USER_ARN.match(self.caller_arn):
+            return str(match.group(1) or match.group(2))
+        return self.profile
+
+
+def account_text(account_id: str, name: str | None) -> str:
+    return f"{name} ({account_id})" if name else account_id
 
 
 def _text(value: Any) -> str | None:
@@ -156,16 +178,19 @@ def connect(
         region=region,
         account_id=account_id,
         caller_arn=str(identity["Arn"]),
-        account_alias=_account_alias(clients),
-        account_name=settings.account_name(account_id),
+        account_name=settings.account_name(account_id) or _registered_name(clients),
         protected=bool(rule and rule.protected),
         read_only=read_only or bool(rule and rule.read_only),
     )
     return clients, context
 
 
-def _account_alias(clients: ClientFactory) -> str | None:
-    """Best effort: the alias is optional and often not permitted."""
+def _registered_name(clients: ClientFactory) -> str | None:
+    """The account name, else the alias. Best effort: neither may be permitted."""
+    with contextlib.suppress(Exception):
+        name = _text(clients.client("account").get_account_information().get("AccountName"))
+        if name:
+            return name
     with contextlib.suppress(Exception):
         aliases = clients.client("iam").list_account_aliases().get("AccountAliases", [])
         if aliases:

@@ -3,9 +3,7 @@
 #context-bar {
     height: 1;
     padding: 0 1;
-    background: $primary;
-    color: $text;
-    text-style: bold;
+    background: $panel;
 }
 
 #body {
@@ -92,8 +90,7 @@
 #detail-title {
     height: 1;
     padding: 0 1;
-    background: $primary;
-    color: $text;
+    background: $panel;
     text-style: bold;
 }
 
@@ -169,7 +166,7 @@
 
 /* Dialogs */
 
-PickerScreen, ConfirmScreen, HelpScreen, BusyScreen, ProblemsScreen, ConfirmApplyScreen, ResultScreen {
+ModalScreen {
     align: center middle;
 }
 
@@ -178,7 +175,7 @@ PickerScreen, ConfirmScreen, HelpScreen, BusyScreen, ProblemsScreen, ConfirmAppl
     max-width: 100;
     height: auto;
     max-height: 80%;
-    padding: 1 2;
+    padding: 0 2;
     border: round $primary;
     background: $surface;
 }
@@ -193,9 +190,18 @@ PickerScreen, ConfirmScreen, HelpScreen, BusyScreen, ProblemsScreen, ConfirmAppl
     color: $text-muted;
 }
 
+/* No limit here: DialogLayout gives it what the other parts leave. */
 .dialog-scroll {
     height: auto;
-    max-height: 50vh;  /* leaves room for the title and the hint in 24 lines */
+    max-height: 1000;
+}
+
+.dialog Input, .dialog Input:focus {
+    height: 1;
+    border: none;
+    padding: 0 1;
+    background: $boost;
+    margin-bottom: 1;
 }
 
 #confirm-prompt {
@@ -203,7 +209,5 @@ PickerScreen, ConfirmScreen, HelpScreen, BusyScreen, ProblemsScreen, ConfirmAppl
 }
 
 #picker-list, #columns-list {
-    height: auto;
-    max-height: 33vh;  /* the dialog must fit into 24 lines with its title and hint */
     border: none;
 }

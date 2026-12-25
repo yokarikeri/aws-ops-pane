@@ -13,7 +13,7 @@ from textual.binding import Binding, BindingType
 from textual.worker import get_current_worker
 
 from aws_ops_pane.audit.record import ChangeRecord
-from aws_ops_pane.aws.context import AwsContext, LoginCommand, ProfileInfo
+from aws_ops_pane.aws.context import AwsContext, LoginCommand, ProfileInfo, account_text
 from aws_ops_pane.config.startup import Startup
 from aws_ops_pane.config.state import AppState
 from aws_ops_pane.core import i18n, timefmt
@@ -30,8 +30,8 @@ from aws_ops_pane.tui.screens.dialogs import ConfirmScreen, HelpScreen, PickerIt
 from aws_ops_pane.tui.screens.history import HistoryScreen
 from aws_ops_pane.tui.screens.main import MainScreen
 from aws_ops_pane.tui.services import Connection, Services
-from aws_ops_pane.tui.widgets.bars import described, key_label
-from aws_ops_pane.tui.widgets.resource_table import ResourceTable
+from aws_ops_pane.tui.widgets.bars import described, key_label, region_name
+from aws_ops_pane.tui.widgets.panes import RowTable
 from aws_ops_pane.views import all_views
 
 log = logging.getLogger(__name__)
@@ -47,9 +47,9 @@ class OpsPaneApp(App[None]):
     ENABLE_COMMAND_PALETTE = False
 
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("ctrl+r", "refresh", "action.refresh", key_display="^R"),
+        Binding("H", "history", "action.history"),
         Binding("p", "pick_context", "action.context"),
-        Binding("h", "history", "action.history"),
+        Binding("ctrl+r", "refresh", "action.refresh", key_display="^R"),
         Binding("ctrl+p", "palette", "action.palette", key_display="^P"),
         Binding("question_mark", "help", "action.help", key_display="?"),
         Binding("q", "quit", "action.quit"),
@@ -471,8 +471,7 @@ class OpsPaneApp(App[None]):
     def _profile_label(self, profile: ProfileInfo) -> str:
         account = profile.account_id
         if account:
-            name = self.services.settings.account_name(account)
-            account = f"{account} ({name})" if name else account
+            account = account_text(account, self.services.settings.account_name(account))
         session = f"[{profile.sso_session}]" if profile.sso_session else None
         parts = [profile.name, account, profile.role_name, profile.region, session]
         return "  ".join(part for part in parts if part)
@@ -491,7 +490,13 @@ class OpsPaneApp(App[None]):
             if region is not None:
                 self.open_context(profile.name, region)
 
-        items = [PickerItem(region, region) for region in regions]
+        width = max(map(len, regions), default=0)
+        items = [
+            PickerItem(region, f"{region:{width}}  {name}", search=english(f"region.{region}"))
+            if (name := region_name(region)) != region
+            else PickerItem(region, region)
+            for region in regions
+        ]
         title = t("picker.region", profile=profile.name)
         self.push_screen(PickerScreen(title, items), chosen)
 
@@ -567,7 +572,7 @@ class OpsPaneApp(App[None]):
     def action_help(self) -> None:
         bindings = [
             *described(MainScreen.BINDINGS),
-            *described(ResourceTable.BINDINGS),
+            *described(RowTable.BINDINGS),
             *described(self.BINDINGS),
         ]
         entries = [(key_label(binding), t(binding.description)) for binding in bindings]

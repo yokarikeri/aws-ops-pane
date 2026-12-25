@@ -7,7 +7,6 @@ from rich.table import Table
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Vertical, VerticalScroll
 from textual.screen import ModalScreen, Screen
 from textual.widgets import Input, Static
 
@@ -19,6 +18,7 @@ from aws_ops_pane.mutation.document import Problem
 from aws_ops_pane.mutation.executor import Outcome
 from aws_ops_pane.mutation.gates import Precheck, Proposal
 from aws_ops_pane.tui.widgets.bars import KeyHints
+from aws_ops_pane.tui.widgets.panes import DIALOG_SCROLL, Dialog, ScrollPane
 
 _DIFF_STYLES = {"+": "green", "-": "red", "@": "cyan"}
 _PRECHECKS = {
@@ -44,7 +44,7 @@ class BusyScreen(ModalScreen[None]):
         self._message = message
 
     def compose(self) -> ComposeResult:
-        with Vertical(classes="dialog"):
+        with Dialog():
             yield Static(self._message, id="busy-message", markup=False)
 
     def show(self, message: str) -> None:
@@ -65,9 +65,9 @@ class ProblemsScreen(ModalScreen[bool]):
 
     def compose(self) -> ComposeResult:
         text = "\n".join(f"• {problem.text()}" for problem in self._problems)
-        with Vertical(classes="dialog"):
+        with Dialog():
             yield Static(t("change.problems"), classes="dialog-title", markup=False)
-            with VerticalScroll(classes="dialog-scroll"):
+            with ScrollPane(classes=DIALOG_SCROLL):
                 yield Static(text, id="problems", markup=False)
             yield Static(t("change.problems_hint"), classes="dialog-hint", markup=False)
 
@@ -117,7 +117,7 @@ class PreviewScreen(Screen[Literal["apply", "edit"] | None]):
         yield Static(
             t("change.preview", target=_target_text(proposal)), id="detail-title", markup=False
         )
-        with VerticalScroll(id="preview"):
+        with ScrollPane(id="preview"):
             for warning in proposal.warnings:
                 yield Static(f"⚠ {warning}", classes="preview-warning", markup=False)
             if proposal.diff:
@@ -184,9 +184,6 @@ class ConfirmApplyScreen(ModalScreen[bool]):
 
     def compose(self) -> ComposeResult:
         context = self._aws_context
-        account = context.account_id
-        if context.account_label:
-            account += f" ({context.account_label})"
         profile = context.profile
         if context.protected:
             profile += f"  [{t('context.protected')}]"
@@ -195,13 +192,13 @@ class ConfirmApplyScreen(ModalScreen[bool]):
         table.add_column(overflow="fold")
         for label, value in (
             ("change.profile", profile),
-            ("change.account", account),
+            ("change.account", context.account_text),
             ("change.region", context.region),
             ("change.target", _target_text(self._proposal)),
             ("change.operations", str(len(self._proposal.operations))),
         ):
             table.add_row(Text(t(label)), Text(value))
-        with Vertical(classes="dialog"):
+        with Dialog():
             yield Static(t("change.confirm"), classes="dialog-title", markup=False)
             yield Static(table, id="confirm-context")
             if self.needs_text:
@@ -261,10 +258,10 @@ class ResultScreen(ModalScreen[None]):
 
     def compose(self) -> ComposeResult:
         outcome = self._outcome
-        with Vertical(classes="dialog"):
+        with Dialog():
             title = t(f"change.status.{outcome.status}")
             yield Static(title, id="result-title", classes="dialog-title", markup=False)
-            with VerticalScroll(classes="dialog-scroll"):
+            with ScrollPane(classes=DIALOG_SCROLL):
                 yield Static(results_table(outcome.record), id="result-operations")
                 for warning in outcome.warnings:
                     yield Static(f"⚠ {warning}", classes="preview-warning", markup=False)

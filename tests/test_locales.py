@@ -18,7 +18,7 @@ from aws_ops_pane.org.plan import Action, Mark
 SRC = Path(__file__).parents[1] / "src" / "aws_ops_pane"
 LOCALES = SRC / "locales"
 PREFIXES = (
-    "app|context|nav|view|col|rel|action|filter|table|detail|related|picker|dialog|help"
+    "app|context|region|nav|view|col|rel|action|filter|table|detail|related|picker|dialog|help"
     "|copy|status|error|auth|value|weekday|doctor|mutation|spec|org|audit|change|history|cli"
 )
 KEY_PATTERN = re.compile(rf"^(?:{PREFIXES})\.[a-z0-9_.\-]+$")
@@ -27,6 +27,7 @@ NOT_KEYS = frozenset({"app.focus_next", "change.yaml", "org.definition", "org.ya
 # Keys built at run time, so never found as literals.
 DYNAMIC_PREFIXES = (
     "app.",
+    "region.",
     "doctor.level.",
     "rel.",
     "weekday.",

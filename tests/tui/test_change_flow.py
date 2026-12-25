@@ -107,7 +107,7 @@ async def until(pilot: Pilot[None], condition: Callable[[], object]) -> None:
 
 
 def shows(pilot: Pilot[None], screen: type) -> Callable[[], bool]:
-    return lambda: isinstance(pilot.app.screen, screen)
+    return lambda: isinstance(pilot.app.screen, screen) and bool(pilot.app.screen.query("Static"))
 
 
 async def ready(app: OpsPaneApp, pilot: Pilot[None]) -> None:
@@ -513,7 +513,7 @@ async def test_history_and_reuse(world: World, size: tuple[int, int]) -> None:
     world.edits = [GOOD, str, str]
     async with app.run_test(size=size) as pilot:
         await ready(app, pilot)
-        await pilot.press("h")
+        await pilot.press("H")
         await until(pilot, lambda: "No changes have been recorded" in visible(app))
         await pilot.press("escape", "e")
         await until(pilot, shows(pilot, PreviewScreen))
@@ -522,7 +522,7 @@ async def test_history_and_reuse(world: World, size: tuple[int, int]) -> None:
         await pilot.press("y")
         await until(pilot, idle(app))
 
-        await pilot.press("h")
+        await pilot.press("H")
         await until(pilot, shows(pilot, HistoryScreen))
         table = app.screen.query_one(DataTable)
         await until(pilot, lambda: table.row_count == 1)
@@ -547,7 +547,7 @@ async def test_history_and_reuse(world: World, size: tuple[int, int]) -> None:
         await until(pilot, lambda: "No change" in notes(app))
         await until(pilot, idle(app))
 
-        await pilot.press("h")
+        await pilot.press("H")
         await until(pilot, shows(pilot, HistoryScreen))
         await until(pilot, lambda: app.screen.query_one(DataTable).row_count == 1)
         await pilot.press("u")
@@ -575,7 +575,7 @@ async def test_history_is_open_to_read_only_profiles(world: World) -> None:  # T
     app = world.app(read_only=True)
     async with app.run_test(size=(80, 24)) as pilot:
         await ready(app, pilot)
-        await pilot.press("h")
+        await pilot.press("H")
         await until(pilot, shows(pilot, HistoryScreen))
         await until(pilot, lambda: app.screen.query_one(DataTable).row_count == 1)
         await pilot.press("u")

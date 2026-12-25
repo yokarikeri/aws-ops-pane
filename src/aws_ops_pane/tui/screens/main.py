@@ -2,10 +2,10 @@
 
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import datetime
 from typing import ClassVar
 
 from textual import events
+from textual.actions import SkipAction
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical
@@ -47,18 +47,21 @@ _JUMP_SEPARATOR = "|"
 
 class MainScreen(Screen[None]):
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("slash", "filter", "action.filter", key_display="/"),
+        # Finding things, arranging the view, changing things. The keys of the app follow.
         Binding("enter", "detail", "action.detail", key_display="Enter"),
+        Binding("slash", "filter", "action.filter", key_display="/"),
         Binding("r", "related", "action.related"),
-        Binding("e", "change('update')", "action.edit"),
-        Binding("a", "change('')", "action.actions"),
-        Binding("n", "change('create')", "action.new"),
-        Binding("d", "change('delete')", "action.delete"),
         Binding("escape", "back", "action.back", key_display="Esc"),
         Binding("y", "copy", "action.copy"),
         Binding("s", "sort", "action.sort"),
         Binding("c", "columns", "action.columns"),
         Binding("b", "toggle_sidebar", "action.sidebar"),
+        Binding("e", "change('update')", "action.edit"),
+        Binding("a", "change('')", "action.actions"),
+        Binding("n", "change('create')", "action.new"),
+        Binding("d", "change('delete')", "action.delete"),
+        Binding("h,left", "go_left", "action.left", key_display="← h", show=False),
+        Binding("l,right", "go_right", "action.right", key_display="→ l", show=False),
         Binding("tab", "app.focus_next", "action.focus_next", key_display="Tab", show=False),
     ]
 
@@ -150,15 +153,15 @@ class MainScreen(Screen[None]):
 
     def _layout_sidebar(self) -> None:
         """Show, fold or overlay the sidebar depending on the terminal width (TUI-11)."""
-        narrow = self._narrow
-        if not narrow:
+        folded = self._narrow or self.sidebar_collapsed
+        if not folded:
             self._sidebar_overlay = False
-        visible = self._sidebar_overlay if narrow else not self.sidebar_collapsed
+        visible = self._sidebar_overlay or not folded
         sidebar = self.query_one(Sidebar)
         if not visible and sidebar.has_focus:
             self.query_one(ResourceTable).focus()
         sidebar.set_class(not visible, "collapsed")
-        sidebar.set_class(narrow, "overlay")
+        sidebar.set_class(folded, "overlay")
 
     def _close_overlay(self) -> None:
         if self._sidebar_overlay:
@@ -168,6 +171,33 @@ class MainScreen(Screen[None]):
     def on_descendant_focus(self, event: events.DescendantFocus) -> None:
         if not isinstance(event.widget, Sidebar):
             self._close_overlay()
+            self._sync_sidebar()
+
+    def action_go_left(self) -> None:
+        """From the table to the sidebar, which is shown for the moment if folded (TUI-19)."""
+        table = self.query_one(ResourceTable)
+        if not table.has_focus:
+            raise SkipAction
+        if table.scroll_x > 0:
+            table.action_scroll_left()
+            return
+        if not self.query_one(Sidebar).display:
+            self._sidebar_overlay = True
+            self._layout_sidebar()
+        self.query_one(Sidebar).focus()
+
+    def action_go_right(self) -> None:
+        """From the sidebar into the highlighted view (TUI-19)."""
+        table, sidebar = self.query_one(ResourceTable), self.query_one(Sidebar)
+        if table.has_focus and table.allow_horizontal_scroll:
+            table.action_scroll_right()
+        if not sidebar.has_focus:
+            return
+        option, state = sidebar.highlighted_option, self._nav.current
+        if option is not None and option.id and state is not None and option.id != state.view_id:
+            self.select_view(option.id)
+        else:
+            table.focus()
 
     def action_toggle_sidebar(self) -> None:
         if self._narrow:
@@ -176,6 +206,7 @@ class MainScreen(Screen[None]):
             if self._sidebar_overlay:
                 self.query_one(Sidebar).focus()
             return
+        self._sidebar_overlay = False
         self.sidebar_collapsed = not self.sidebar_collapsed
         self._layout_sidebar()
         self.call_after_refresh(self._render_view)
@@ -252,14 +283,8 @@ class MainScreen(Screen[None]):
 
     # ------------------------------------------------------------------ rendering
 
-    def _fetched_at(self) -> datetime | None:
-        times = [s.fetched_at for s in self._status.values() if s.fetched_at is not None]
-        return max(times) if times else None
-
     def _update_context_bar(self) -> None:
-        self.query_one(ContextBar).show(
-            self._aws_context, loading=self._loading, fetched_at=self._fetched_at()
-        )
+        self.query_one(ContextBar).show(self._aws_context, loading=self._loading)
 
     def _available_width(self) -> int:
         width = self.query_one(ResourceTable).size.width

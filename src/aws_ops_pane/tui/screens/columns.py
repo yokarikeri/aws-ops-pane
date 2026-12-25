@@ -5,13 +5,13 @@ from typing import ClassVar
 
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
 from aws_ops_pane.core.adapter import ColumnDef
 from aws_ops_pane.core.i18n import english, t
+from aws_ops_pane.tui.widgets.panes import DIALOG_SCROLL, Dialog
 
 _MARKS = {True: "[x]", False: "[ ]"}
 
@@ -35,6 +35,8 @@ class ColumnsScreen(ModalScreen[tuple[str, ...] | None]):
         Binding("escape", "cancel", "action.cancel", show=False),
         Binding("down,ctrl+j", "move(1)", "action.down", show=False, priority=True),
         Binding("up,ctrl+k", "move(-1)", "action.up", show=False, priority=True),
+        Binding("pagedown", "page('down')", "action.page_down", show=False, priority=True),
+        Binding("pageup", "page('up')", "action.page_up", show=False, priority=True),
         Binding("space", "toggle_column", "action.toggle", show=False, priority=True),
     ]
 
@@ -44,10 +46,10 @@ class ColumnsScreen(ModalScreen[tuple[str, ...] | None]):
         self._visible = set(visible)
 
     def compose(self) -> ComposeResult:
-        with Vertical(classes="dialog"):
+        with Dialog():
             yield Static(t("dialog.columns"), classes="dialog-title", markup=False)
             yield _FilterInput(placeholder=t("picker.placeholder"), id="columns-input")
-            yield OptionList(id="columns-list", markup=False)
+            yield OptionList(id="columns-list", classes=DIALOG_SCROLL, markup=False)
             yield Static(t("dialog.columns_hint"), classes="dialog-hint", markup=False)
 
     def on_mount(self) -> None:
@@ -79,6 +81,7 @@ class ColumnsScreen(ModalScreen[tuple[str, ...] | None]):
 
     def on_input_changed(self, event: Input.Changed) -> None:
         event.stop()
+        self.query_one(Dialog).hold_size()
         self._refill(event.value)
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
@@ -104,6 +107,9 @@ class ColumnsScreen(ModalScreen[tuple[str, ...] | None]):
             option_list.action_cursor_down()
         else:
             option_list.action_cursor_up()
+
+    async def action_page(self, direction: str) -> None:
+        await self.query_one(OptionList).run_action(f"page_{direction}")
 
     def action_cancel(self) -> None:
         self.dismiss(None)

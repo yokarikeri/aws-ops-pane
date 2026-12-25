@@ -180,12 +180,11 @@ def _note(text: str) -> None:
 
 
 def _print_context(context: AwsContext, state: OrgState) -> None:
-    label = f" ({context.account_label})" if context.account_label else ""
     _note(
         t(
             "org.context",
             profile=context.profile,
-            account=f"{context.account_id}{label}",
+            account=context.account_text,
             region=context.region,
             organization=state.organization_id,
         )

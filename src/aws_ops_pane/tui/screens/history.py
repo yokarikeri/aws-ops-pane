@@ -7,7 +7,6 @@ from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import VerticalScroll
 from textual.screen import Screen
 from textual.widgets import DataTable, Input, Static
 from textual.worker import get_current_worker
@@ -20,6 +19,7 @@ from aws_ops_pane.core.timefmt import fmt_dt
 from aws_ops_pane.mutation.service import ChangeService
 from aws_ops_pane.tui.screens.change import diff_text, results_table
 from aws_ops_pane.tui.widgets.bars import KeyHints
+from aws_ops_pane.tui.widgets.panes import RowTable, ScrollPane
 
 _STATUS_STYLES = {
     ChangeStatus.SUCCESS: "green",
@@ -67,7 +67,7 @@ class HistoryScreen(Screen[ChangeRecord | None]):
     """Newest first. Returns the record to use again."""
 
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("enter", "open", "action.detail", key_display="⏎"),
+        Binding("enter", "open", "action.detail", key_display="Enter"),
         Binding("u", "reuse", "action.reuse"),
         Binding("slash", "filter", "action.filter", key_display="/"),
         Binding("escape", "back", "action.back", key_display="Esc"),
@@ -82,7 +82,7 @@ class HistoryScreen(Screen[ChangeRecord | None]):
     def compose(self) -> ComposeResult:
         yield Static(t("history.title"), id="detail-title", markup=False)
         yield Input(id="filter-input", placeholder=t("picker.placeholder"))
-        yield DataTable[str | Text](id="history-table", cursor_type="row", zebra_stripes=False)
+        yield RowTable[str | Text](id="history-table", cursor_type="row", zebra_stripes=False)
         yield Static(t("status.loading"), id="table-message", classes="visible", markup=False)
         yield KeyHints(id="key-hints")
 
@@ -203,7 +203,7 @@ class RecordScreen(Screen[bool]):
         record = self._record
         title = f"{_action(record)} {_target(record)}"
         yield Static(title, id="detail-title", markup=False)
-        with VerticalScroll(id="preview"):
+        with ScrollPane(id="preview"):
             yield Static(self._overview(), id="record-overview")
             yield _heading("history.operations")
             yield Static(results_table(record), id="record-operations")

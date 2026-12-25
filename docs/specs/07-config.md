@@ -64,7 +64,7 @@ read_only = false
 match = "audit-*"
 read_only = true
 
-# アカウント ID ごとの表示名 (アカウントエイリアスより優先して表示する)
+# アカウント ID ごとの表示名 (AWS に登録されたアカウント名より優先して表示する)
 [accounts."123456789012"]
 name = "dev"
 

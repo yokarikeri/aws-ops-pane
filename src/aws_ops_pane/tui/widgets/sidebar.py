@@ -3,12 +3,12 @@
 from collections.abc import Iterable, Sequence
 
 from rich.cells import cell_len
-from textual.widgets import OptionList
 from textual.widgets.option_list import Option
 
 from aws_ops_pane.core.graph import LoadState, LoadStatus
 from aws_ops_pane.core.i18n import t
 from aws_ops_pane.core.view import ViewDef
+from aws_ops_pane.tui.widgets.panes import RowList
 from aws_ops_pane.tui.widths import truncate
 
 _STATE_MARK = {
@@ -46,7 +46,7 @@ def entry_text(title: str, status: LoadStatus, width: int = _MIN_INNER) -> str:
     return f"{left}{' ' * gap}{right}"
 
 
-class Sidebar(OptionList):
+class Sidebar(RowList):
     def __init__(self, *, id: str | None = None) -> None:
         super().__init__(id=id, markup=False)
         self._views: dict[str, ViewDef] = {}

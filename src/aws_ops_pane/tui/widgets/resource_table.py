@@ -1,18 +1,16 @@
 """The main table. Truncation is done here, not left to DataTable (TUI-03)."""
 
 from collections.abc import Sequence
-from typing import ClassVar
 
 from rich.cells import cell_len
 from rich.text import Text
-from textual.binding import Binding, BindingType
-from textual.widgets import DataTable
 
 from aws_ops_pane.core.adapter import ColumnDef
 from aws_ops_pane.core.i18n import t
 from aws_ops_pane.core.model import ResourceKey
 from aws_ops_pane.core.view import SortDirection
 from aws_ops_pane.tui.rows import Row
+from aws_ops_pane.tui.widgets.panes import RowTable
 from aws_ops_pane.tui.widths import WidthSpec, fit, truncate
 
 SORT_MARK: dict[SortDirection, str] = {"asc": " ▲", "desc": " ▼"}
@@ -27,14 +25,7 @@ def _floor(column: ColumnDef, header_width: int) -> int:
     return max(floor, header_width) if header_width <= _SHORT_HEADER else floor
 
 
-class ResourceTable(DataTable[Text]):
-    BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("j", "cursor_down", "action.down", show=False),
-        Binding("k", "cursor_up", "action.up", show=False),
-        Binding("g", "scroll_top", "action.top", show=False),
-        Binding("G", "scroll_bottom", "action.bottom", show=False),
-    ]
-
+class ResourceTable(RowTable[Text]):
     def __init__(self, *, id: str | None = None) -> None:
         super().__init__(id=id, cursor_type="row", zebra_stripes=True, cell_padding=1)
         self._keys: list[ResourceKey] = []

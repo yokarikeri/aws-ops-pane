@@ -144,10 +144,7 @@ def _propose(changes: ChangeService, request: Request, graph: ResourceGraph) -> 
 
 
 def _print_context(context: AwsContext) -> None:
-    account = context.account_id
-    if context.account_label:
-        account += f" ({context.account_label})"
-    _note(f"{context.profile} | {account} | {context.region}")
+    _note(f"{context.profile} | {context.account_text} | {context.region}")
 
 
 def _print_proposal(proposal: Proposal) -> None:

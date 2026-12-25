@@ -8,12 +8,12 @@ from rich.table import Table
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
 from aws_ops_pane.core.i18n import t
+from aws_ops_pane.tui.widgets.panes import DIALOG_SCROLL, Dialog, ScrollPane
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +32,8 @@ class PickerScreen(ModalScreen[str | None]):
         Binding("escape", "cancel", "action.cancel", show=False),
         Binding("down,ctrl+j", "move(1)", "action.down", show=False, priority=True),
         Binding("up,ctrl+k", "move(-1)", "action.up", show=False, priority=True),
+        Binding("pagedown", "page('down')", "action.page_down", show=False, priority=True),
+        Binding("pageup", "page('up')", "action.page_up", show=False, priority=True),
     ]
 
     def __init__(self, title: str, items: Sequence[PickerItem], *, empty: str = "") -> None:
@@ -41,10 +43,10 @@ class PickerScreen(ModalScreen[str | None]):
         self._empty = empty or t("picker.empty")
 
     def compose(self) -> ComposeResult:
-        with Vertical(classes="dialog"):
+        with Dialog():
             yield Static(self._title, classes="dialog-title", markup=False)
             yield Input(placeholder=t("picker.placeholder"), id="picker-input")
-            yield OptionList(id="picker-list", markup=False)
+            yield OptionList(id="picker-list", classes=DIALOG_SCROLL, markup=False)
 
     def on_mount(self) -> None:
         self._refill("")
@@ -67,6 +69,7 @@ class PickerScreen(ModalScreen[str | None]):
         option_list.highlighted = first
 
     def on_input_changed(self, event: Input.Changed) -> None:
+        self.query_one(Dialog).hold_size()
         self._refill(event.value)
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
@@ -88,6 +91,9 @@ class PickerScreen(ModalScreen[str | None]):
         else:
             option_list.action_cursor_up()
 
+    async def action_page(self, direction: str) -> None:
+        await self.query_one(OptionList).run_action(f"page_{direction}")
+
     def action_cancel(self) -> None:
         self.dismiss(None)
 
@@ -103,7 +109,7 @@ class ConfirmScreen(ModalScreen[bool]):
         self._message = message
 
     def compose(self) -> ComposeResult:
-        with Vertical(classes="dialog"):
+        with Dialog():
             yield Static(self._message, id="confirm-message", markup=False)
             yield Static(t("dialog.confirm_hint"), classes="dialog-hint", markup=False)
 
@@ -128,9 +134,9 @@ class HelpScreen(ModalScreen[None]):
         table.add_column()
         for key, description in self._entries:
             table.add_row(Text(key), Text(description))
-        with Vertical(classes="dialog"):
+        with Dialog():
             yield Static(t("help.title"), classes="dialog-title", markup=False)
-            with VerticalScroll():
+            with ScrollPane(classes=DIALOG_SCROLL):
                 yield Static(table, id="help-table")
             yield Static(t("help.hint"), classes="dialog-hint", markup=False)
 

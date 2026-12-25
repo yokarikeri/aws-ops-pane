@@ -12,9 +12,9 @@ from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Vertical, VerticalScroll
+from textual.containers import Vertical
 from textual.screen import Screen
-from textual.widgets import OptionList, Static, TabbedContent, TabPane
+from textual.widgets import OptionList, Static, TabbedContent, TabPane, Tabs
 from textual.widgets.option_list import Option
 from textual.worker import get_current_worker
 
@@ -26,6 +26,9 @@ from aws_ops_pane.core.model import Resource, ResourceKey
 from aws_ops_pane.core.timefmt import to_utc
 from aws_ops_pane.core.view import format_cell
 from aws_ops_pane.tui.widgets.bars import KeyHints
+from aws_ops_pane.tui.widgets.panes import RowList, ScrollPane
+
+_TABS = ("overview", "related", "json")
 
 EnrichFn = Callable[[Resource], dict[str, Any]]
 
@@ -73,13 +76,16 @@ def _rich_table(definition: DetailTable) -> Table:
 
 class DetailScreen(Screen[JumpRequest | ChangeRequest | None]):
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("escape", "close", "action.back", key_display="Esc"),
-        Binding("e", "change('update')", "action.edit"),
-        Binding("d", "change('delete')", "action.delete"),
-        Binding("a", "change('')", "action.actions"),
         Binding("1", "tab('overview')", "detail.overview"),
         Binding("2", "tab('related')", "detail.related"),
         Binding("3", "tab('json')", "detail.json"),
+        Binding("escape", "close", "action.back", key_display="Esc"),
+        Binding("e", "change('update')", "action.edit"),
+        Binding("a", "change('')", "action.actions"),
+        Binding("d", "change('delete')", "action.delete"),
+        # Before the scrolling parts, which would scroll sideways.
+        Binding("h,left", "step_tab(-1)", "action.left", show=False, priority=True),
+        Binding("l,right", "step_tab(1)", "action.right", show=False, priority=True),
     ]
 
     def __init__(
@@ -103,18 +109,20 @@ class DetailScreen(Screen[JumpRequest | ChangeRequest | None]):
         title = res.label if res.name in (None, res.key.id) else f"{res.name}  ({res.key.id})"
         yield Static(title, id="detail-title", markup=False)
         with TabbedContent(initial="overview", id="detail-tabs"):
-            with TabPane(t("detail.overview"), id="overview"), VerticalScroll():
+            with TabPane(t("detail.overview"), id="overview"), ScrollPane():
                 yield Static(self._overview(), id="detail-overview")
                 yield Vertical(*self._table_widgets(), id="detail-tables")
                 yield Static("", id="detail-status", markup=False)
             with TabPane(t("detail.related"), id="related"):
-                yield OptionList(*self._related_options(), id="detail-related", markup=False)
-            with TabPane(t("detail.json"), id="json"), VerticalScroll():
+                yield RowList(*self._related_options(), id="detail-related", markup=False)
+            with TabPane(t("detail.json"), id="json"), ScrollPane():
                 yield Static(self._json(), id="detail-json")
         yield KeyHints(id="key-hints")
 
     def on_mount(self) -> None:
         self.query_one(KeyHints).show(self.BINDINGS)
+        self.query_one(Tabs).can_focus = False  # the keys always go to the content (TUI-05)
+        self._focus_content()
         if self._adapter.lazy and self._enrich is not None and not self._res.extra:
             self.query_one("#detail-status", Static).update(t("detail.loading"))
             self._load_extra(self._enrich)
@@ -200,8 +208,20 @@ class DetailScreen(Screen[JumpRequest | ChangeRequest | None]):
 
     def action_tab(self, tab: str) -> None:
         self.query_one(TabbedContent).active = tab
-        if tab == "related":
-            self.query_one("#detail-related", OptionList).focus()
+        self._focus_content()
+
+    def action_step_tab(self, delta: int) -> None:
+        index = _TABS.index(self.query_one(TabbedContent).active) + delta
+        if 0 <= index < len(_TABS):
+            self.action_tab(_TABS[index])
+
+    def on_tabbed_content_tab_activated(self) -> None:
+        self._focus_content()  # after a click on a tab
+
+    def _focus_content(self) -> None:
+        pane = self.query_one(TabbedContent).active_pane
+        if pane is not None:
+            pane.query("ScrollPane, RowList").first().focus()
 
     def action_change(self, action: str) -> None:
         self.dismiss(ChangeRequest(self._res.key, action))
