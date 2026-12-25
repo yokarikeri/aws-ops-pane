@@ -6,6 +6,8 @@ from datetime import datetime
 from itertools import batched
 from typing import Any, ClassVar
 
+from botocore.exceptions import ClientError
+
 from aws_ops_pane.core.adapter import FetchContext, ResourceAdapter
 from aws_ops_pane.core.model import Resource, ResourceKey
 from aws_ops_pane.core.mutator import Mutator
@@ -14,6 +16,11 @@ from aws_ops_pane.resources.ec2.tagging import Ec2TagsMutator
 
 _FILTER_LIMIT = 200
 """Values that one EC2 filter accepts."""
+_GONE = (".NotFound", ".Malformed")
+"""Ends of the error codes for an unknown id. A launch template that never existed, or not in
+this account, is called malformed."""
+_ARN_KINDS = {"nat-gateway": "natgateway"}
+"""Resource types that ARNs spell differently."""
 
 
 def tags_of(raw: dict[str, Any], field: str = "Tags") -> dict[str, str]:
@@ -36,7 +43,9 @@ def _arn(ctx: FetchContext, type_id: str, resource_id: str, raw: dict[str, Any])
     """Most EC2 responses have no ARN. A shared resource belongs to its owner's account."""
     kind = type_id.removeprefix("ec2.")
     account = "" if kind == "image" else raw.get("OwnerId") or ctx.account_id
-    return f"arn:{ctx.partition}:ec2:{ctx.region}:{account}:{kind}/{resource_id}"
+    return (
+        f"arn:{ctx.partition}:ec2:{ctx.region}:{account}:{_ARN_KINDS.get(kind, kind)}/{resource_id}"
+    )
 
 
 def ec2_resource(
@@ -69,6 +78,7 @@ class Ec2Adapter(ResourceAdapter, ABC):
     id_field: ClassVar[str]
     id_filter: ClassVar[str]
     """Name of the filter on the id. Unlike the id parameters, it skips missing resources."""
+    filter_param: ClassVar[str] = "Filters"
     tags_field: ClassVar[str] = "Tags"
     mutator: ClassVar[Mutator[Any] | None] = Ec2TagsMutator()
 
@@ -77,7 +87,9 @@ class Ec2Adapter(ResourceAdapter, ABC):
 
     def fetch_ids(self, ctx: FetchContext, ids: Collection[str]) -> Iterable[Resource]:
         for batch in batched(sorted(ids), _FILTER_LIMIT, strict=False):
-            yield from self.describe(ctx, Filters=[{"Name": self.id_filter, "Values": list(batch)}])
+            yield from self.describe(
+                ctx, **{self.filter_param: [{"Name": self.id_filter, "Values": list(batch)}]}
+            )
 
     def describe(self, ctx: FetchContext, **params: Any) -> Iterator[Resource]:
         for raw in self.items(ctx, **params):
@@ -92,3 +104,18 @@ class Ec2Adapter(ResourceAdapter, ABC):
     def display_name(self, raw: dict[str, Any], tagged: str | None) -> str | None:
         """``tagged`` is the Name tag."""
         return tagged
+
+
+class Ec2AdapterById(Ec2Adapter, ABC):
+    """For the types to be read one id at a time, because a filter on the id is missing."""
+
+    id_filter = ""
+    id_param: ClassVar[str]
+
+    def fetch_ids(self, ctx: FetchContext, ids: Collection[str]) -> Iterable[Resource]:
+        for resource_id in sorted(ids):
+            try:
+                yield from list(self.describe(ctx, **{self.id_param: [resource_id]}))
+            except ClientError as exc:
+                if not exc.response.get("Error", {}).get("Code", "").endswith(_GONE):
+                    raise

@@ -21,6 +21,8 @@ _POLICY = {
     "Statement": [{"Effect": "Allow", "Action": "s3:GetObject", "Resource": "*"}],
 }
 
+USER_DATA = "c2VjcmV0LXVzZXItZGF0YQ=="
+
 
 @dataclass(frozen=True)
 class Stack:
@@ -38,6 +40,14 @@ class Stack:
     target_group: str
     role: str
     policy: str
+    internet_gateway: str
+    nat_gateway: str
+    endpoint: str
+    transit_gateway: str
+    launch_template: str
+    scaling_group: str
+    certificate: str
+    zone: str
 
 
 def _tags(kind: str, name: str) -> list[dict[str, Any]]:
@@ -133,6 +143,68 @@ def build_stack(clients: ClientFactory, region: str) -> Stack:
         Actions=[{"Type": "forward", "TargetGroupArn": target_group}],
     )["Rules"][0]["RuleArn"]
 
+    gateway = ec2.create_internet_gateway(TagSpecifications=_tags("internet-gateway", "main"))[
+        "InternetGateway"
+    ]["InternetGatewayId"]
+    ec2.attach_internet_gateway(InternetGatewayId=gateway, VpcId=vpc)
+    ec2.create_route(RouteTableId=route_table, DestinationCidrBlock="0.0.0.0/0", GatewayId=gateway)
+    nat_address = ec2.allocate_address(Domain="vpc")["AllocationId"]
+    nat = ec2.create_nat_gateway(
+        SubnetId=subnet_a, AllocationId=nat_address, TagSpecifications=_tags("natgateway", "nat")
+    )["NatGateway"]["NatGatewayId"]
+    ec2.get_waiter("nat_gateway_available").wait(
+        NatGatewayIds=[nat], WaiterConfig={"Delay": 1, "MaxAttempts": 30}
+    )
+    endpoint = ec2.create_vpc_endpoint(
+        VpcId=vpc,
+        ServiceName=f"com.amazonaws.{region}.s3",
+        VpcEndpointType="Gateway",
+        RouteTableIds=[route_table],
+        TagSpecifications=_tags("vpc-endpoint", "s3"),
+    )["VpcEndpoint"]["VpcEndpointId"]
+    transit = ec2.create_transit_gateway(
+        Description="hub", TagSpecifications=_tags("transit-gateway", "hub")
+    )["TransitGateway"]["TransitGatewayId"]
+
+    launch_template = ec2.create_launch_template(
+        LaunchTemplateName="web",
+        LaunchTemplateData={
+            "ImageId": images[0]["ImageId"],
+            "InstanceType": "t3.micro",
+            "SecurityGroupIds": [group],
+            "UserData": USER_DATA,
+        },
+    )["LaunchTemplate"]["LaunchTemplateId"]
+    # A target group of its own: the instances of the group come and go.
+    scaling_targets = elbv2.create_target_group(
+        Name="asg-tg", Protocol="HTTP", Port=80, VpcId=vpc, TargetType="instance"
+    )["TargetGroups"][0]["TargetGroupArn"]
+    autoscaling = clients.client("autoscaling")
+    autoscaling.create_auto_scaling_group(
+        AutoScalingGroupName="web",
+        MinSize=0,
+        MaxSize=2,
+        DesiredCapacity=1,
+        LaunchTemplate={"LaunchTemplateId": launch_template, "Version": "$Latest"},
+        VPCZoneIdentifier=f"{subnet_a},{subnet_b}",
+        TargetGroupARNs=[scaling_targets],
+        Tags=[{"Key": "team", "Value": "web", "PropagateAtLaunch": True}],
+    )
+
+    certificate = clients.client("acm").request_certificate(
+        DomainName="www.example.com",
+        ValidationMethod="DNS",
+        SubjectAlternativeNames=["www.example.com", "example.com"],
+        Tags=[{"Key": "team", "Value": "web"}],
+    )["CertificateArn"]
+    route53 = clients.client("route53")
+    zone = route53.create_hosted_zone(Name="example.com", CallerReference="stack")["HostedZone"][
+        "Id"
+    ].removeprefix("/hostedzone/")
+    route53.change_tags_for_resource(
+        ResourceType="hostedzone", ResourceId=zone, AddTags=[{"Key": "team", "Value": "web"}]
+    )
+
     return Stack(
         vpc=vpc,
         subnets=(subnet_a, subnet_b),
@@ -148,4 +220,12 @@ def build_stack(clients: ClientFactory, region: str) -> Stack:
         target_group=target_group,
         role=role,
         policy=policy,
+        internet_gateway=gateway,
+        nat_gateway=nat,
+        endpoint=endpoint,
+        transit_gateway=transit,
+        launch_template=launch_template,
+        scaling_group="web",
+        certificate=certificate,
+        zone=zone,
     )

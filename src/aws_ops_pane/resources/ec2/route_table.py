@@ -34,6 +34,11 @@ def _routes(res: Resource, _graph: ResourceGraph) -> list[str]:
     ]
 
 
+def _gateways(prefix: str) -> str:
+    """JMESPath of the route targets of one kind: several share the field ``GatewayId``."""
+    return f"Routes[?starts_with(GatewayId || '', '{prefix}')].GatewayId"
+
+
 @register
 class RouteTableAdapter(Ec2Adapter):
     type_id = "ec2.route-table"
@@ -72,6 +77,26 @@ class RouteTableAdapter(Ec2Adapter):
             "route_enis",
             "ec2.network-interface",
             "Routes[].NetworkInterfaceId",
+            reverse="route_tables",
+        ),
+        RelationDef(
+            "route_internet_gateways",
+            "ec2.internet-gateway",
+            _gateways("igw-"),
+            reverse="route_tables",
+        ),
+        RelationDef(
+            "route_nat_gateways",
+            "ec2.nat-gateway",
+            "Routes[].NatGatewayId",
+            reverse="route_tables",
+        ),
+        # The same name as the reverse of the endpoint's own list of route tables.
+        RelationDef("vpc_endpoints", "ec2.vpc-endpoint", _gateways("vpce-"), "route_tables"),
+        RelationDef(
+            "route_transit_gateways",
+            "ec2.transit-gateway",
+            "Routes[].TransitGatewayId",
             reverse="route_tables",
         ),
     )

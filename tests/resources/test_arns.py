@@ -20,6 +20,7 @@ from tests.resources.helpers import load
             {"OwnerId": "210987654321"},
             "arn:aws-cn:ec2:cn-north-1:210987654321:subnet/x-1",
         ),
+        ("ec2.nat-gateway", {}, "arn:aws-cn:ec2:cn-north-1:123456789012:natgateway/x-1"),
         ("ec2.image", {"OwnerId": "210987654321"}, "arn:aws-cn:ec2:cn-north-1::image/x-1"),
     ],
 )

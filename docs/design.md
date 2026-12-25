@@ -83,7 +83,7 @@ src/aws_ops_pane/
     fetcher.py           # 段階的な並列取得
   resources/
     __init__.py          # アダプタモジュールの読み込み一覧
-    ec2/ elbv2/ iam/     # 種別ごとに 1 モジュール
+    ec2/ elbv2/ ...      # サービスごとのディレクトリに、種別ごとに 1 モジュール
   views/                 # 複合ビュー
   mutation/
     document.py          # ChangeDocument、YAML の生成と解析

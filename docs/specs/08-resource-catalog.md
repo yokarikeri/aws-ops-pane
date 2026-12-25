@@ -14,7 +14,9 @@ EC2 の応答の多くには ARN が無いため、`arn:<パーティション>:
 | CAT-02 | ロードバランサー周辺 5 種別を閲覧できる | ロードバランサー、リスナー、リスナールール、ターゲットグループ、セキュリティグループ | 02 |
 | CAT-03 | コンピュート周辺 7 種別を閲覧できる | インスタンス、ENI、EIP、AMI、EBS ボリューム、インスタンスプロファイル、IAM ロール | 02 |
 | CAT-04 | ALB のルーティングを 1 つの表で見られる | 複合ビューで、ロードバランサーからターゲットの健全性までが 1 行で分かる | 02 |
-| CAT-05 | 変更の可否が §4 の表のとおりである | 表で「対応」とした操作が、その種別のミューテータで実行できる | 03, 04 |
+| CAT-05 | 変更の可否が §4 の表のとおりである | 表で「対応」とした操作が、その種別のミューテータで実行できる | 03, 04, 07 |
+| CAT-06 | ルートの行き先 4 種別を閲覧できる | インターネットゲートウェイ、NAT ゲートウェイ、VPC エンドポイント、Transit Gateway。ルートテーブルから行き先へ、行き先からルートテーブルへたどれる | 07 |
+| CAT-07 | Auto Scaling、証明書、DNS の 4 種別を閲覧できる | Auto Scaling グループ、起動テンプレート、ACM 証明書、Route 53 ホストゾーン。起動テンプレートのユーザーデータは、どこにも表示・記録しない | 07 |
 
 ## 3. 種別ごとの定義
 
@@ -47,8 +49,46 @@ EC2 の応答の多くには ARN が無いため、`arn:<パーティション>:
 | 取得 | `ec2:DescribeRouteTables` |
 | ID / 名前 | `RouteTableId` / Name タグ |
 | 列 | **Name**、**Route Table ID**、**VPC**、**Main** (メインかどうか)、**サブネット数** (このテーブルが効いているサブネットの数)、**ルート数**、ルート (`宛先 -> ターゲット (状態)` の一覧。詳細で 1 行ずつ表示)、Owner、Tags |
-| リレーション | `vpc` → `ec2.vpc`。`route_instances` → `ec2.instance` (`Routes[].InstanceId`)。`route_enis` → `ec2.network-interface` (`Routes[].NetworkInterfaceId`)。サブネットとの関係は、サブネット側の `route_table` の逆方向 (`subnets`) として引く。明示的な関連付けだけでなく、メインルートテーブルが効いているサブネットも含む |
-| 備考 | インターネットゲートウェイ、NAT ゲートウェイなど未対応の種別を指すターゲットは、ID の文字列として表示する |
+| リレーション | `vpc` → `ec2.vpc`。`route_instances` → `ec2.instance` (`Routes[].InstanceId`)。`route_enis` → `ec2.network-interface` (`Routes[].NetworkInterfaceId`)。`route_internet_gateways`、`route_nat_gateways`、`vpc_endpoints`、`route_transit_gateways` → それぞれの種別 (`GatewayId` は ID の接頭辞で見分ける)。サブネットとの関係は、サブネット側の `route_table` の逆方向 (`subnets`) として引く。明示的な関連付けだけでなく、メインルートテーブルが効いているサブネットも含む |
+| 備考 | 列のルートは ID で表示する。VPC ピアリングなど未対応の種別を指すターゲットは、リレーションに出さない |
+
+#### `ec2.internet-gateway` — インターネットゲートウェイ
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | `ec2:DescribeInternetGateways` |
+| ID / 名前 | `InternetGatewayId` / Name タグ |
+| 列 | **Name**、**Internet Gateway ID**、**VPC**、**State** (アタッチの状態。無ければ `-`)、Owner、Tags |
+| リレーション | `vpc` (`Attachments[].VpcId`) |
+
+#### `ec2.nat-gateway` — NAT ゲートウェイ
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | `ec2:DescribeNatGateways` (フィルタの引数名は `Filter`) |
+| ID / 名前 | `NatGatewayId` / Name タグ |
+| 列 | **Name**、**NAT Gateway ID**、**State**、**接続タイプ** (`ConnectivityType`)、**Public IP**、**VPC**、**サブネット**、Private IP、可用性モード (`AvailabilityMode`)、失敗の理由 (`FailureMessage`)、作成日時、Tags |
+| リレーション | `vpc`、`subnet` (リージョナル NAT ゲートウェイには無い)、`elastic_ips` (`NatGatewayAddresses[].AllocationId`)、`network_interfaces` (`NatGatewayAddresses[].NetworkInterfaceId`) |
+| 備考 | 削除済みのものも API が返す間 (約 1 時間) は表示する。ARN の種類は `natgateway` |
+
+#### `ec2.vpc-endpoint` — VPC エンドポイント
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | `ec2:DescribeVpcEndpoints` |
+| ID / 名前 | `VpcEndpointId` / Name タグ |
+| 列 | **Name**、**Endpoint ID**、**サービス** (`ServiceName`)、**種類** (`VpcEndpointType`)、**State**、**VPC**、サブネット、セキュリティグループ、プライベート DNS が有効か、DNS 名、作成日時、Owner、Tags |
+| 詳細 | エンドポイントポリシー (JSON) |
+| リレーション | `vpc`、`subnets` (`SubnetIds[]`)、`security_groups` (`Groups[].GroupId`)、`network_interfaces` (`NetworkInterfaceIds[]`)、`route_tables` (`RouteTableIds[]`。ゲートウェイ型) |
+
+#### `ec2.transit-gateway` — Transit Gateway
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | `ec2:DescribeTransitGateways` (共有されたものを含む) |
+| ID / 名前 | `TransitGatewayId` / Name タグ |
+| 列 | **Name**、**Transit Gateway ID**、**State**、**Description**、**Owner**、ASN (`Options.AmazonSideAsn`)、CIDR、作成日時、Tags |
+| リレーション | なし (ルートテーブルから参照される側) |
 
 ### 3.2 ロードバランサー
 
@@ -72,8 +112,8 @@ EC2 の応答の多くには ARN が無いため、`arn:<パーティション>:
 | 取得 | ロードバランサーごとに `DescribeListeners`。タグは `DescribeTags` |
 | 依存 | `elbv2.load-balancer` |
 | ID / 名前 | `ListenerArn` / `<プロトコル>:<ポート>` |
-| 列 | **ロードバランサー**、**Protocol**、**Port**、**既定アクション** (要約)、SSL ポリシー、証明書、ARN、Tags |
-| リレーション | `load_balancer` (`LoadBalancerArn`)。`target_groups` (既定アクションの転送先) |
+| 列 | **ロードバランサー**、**Protocol**、**Port**、**既定アクション** (要約)、SSL ポリシー、証明書 (ドメイン名。IAM のサーバー証明書など、一覧に無いものは ARN)、ARN、Tags |
+| リレーション | `load_balancer` (`LoadBalancerArn`)。`target_groups` (既定アクションの転送先)。`certificates` → `acm.certificate` (`Certificates[].CertificateArn`。`DescribeListeners` が返す既定の証明書だけ) |
 
 #### `elbv2.listener-rule` — リスナールール
 
@@ -107,9 +147,21 @@ EC2 の応答の多くには ARN が無いため、`arn:<パーティション>:
 | リレーション | `vpc`。`referenced_groups` → `ec2.security-group` (ルールが参照するグループ。自分自身への参照は除く。ルールの表には出る) |
 | 備考 | サイドバーでは Network に置く。「利用している ENI の数」は、ENI を取得できていなければ `-` |
 
+#### `acm.certificate` — ACM 証明書
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | `acm:ListCertificates`。既定では RSA 1024 / 2048 の証明書しか返らないため、`Includes.keyTypes` にすべての鍵の種類を渡す |
+| ID / 名前 | `CertificateArn` / `DomainName` |
+| 列 | **ドメイン名** (Name)、**Status**、**種類** (`Type`)、**使用中** (`InUse`)、**有効期限** (`NotAfter`)、**鍵アルゴリズム**、別名 (SAN)、更新の対象か、作成日時、ARN |
+| 遅延取得 | 詳細を開いたとき: `acm:DescribeCertificate`、`acm:ListTagsForCertificate` |
+| 詳細 | すべての別名 (一覧の応答は 100 件まで)、発行者、使用しているリソースの ARN、失敗の理由、タグ、検証の表 (ドメイン、方法、状態、DNS レコード) |
+| リレーション | なし (リスナーから参照される側) |
+| 備考 | サイドバーでは Load Balancing に置く。タグは 1 件ごとの API 呼び出しが要るため、一覧には出さない (IAM ロールと同じ) |
+
 ### 3.3 コンピュート
 
-サイドバーでは、ENI と Elastic IP を Network に、残りを Compute に、インスタンスプロファイルと IAM ロールを IAM に置く。
+サイドバーでは、ENI と Elastic IP を Network に、残りと Auto Scaling を Compute に、インスタンスプロファイルと IAM ロールを IAM に置く。
 
 #### `ec2.instance` — EC2 インスタンス
 
@@ -160,6 +212,29 @@ EC2 の応答の多くには ARN が無いため、`arn:<パーティション>:
 | 列 | **Name**、**Volume ID**、**State**、**Size (GiB)**、**Type**、**アタッチ先**、**AZ**、IOPS、スループット、暗号化、作成日時、Tags |
 | リレーション | `instance` (`Attachments[].InstanceId`) |
 
+#### `autoscaling.group` — Auto Scaling グループ
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | `autoscaling:DescribeAutoScalingGroups` |
+| ID / 名前 | `AutoScalingGroupName` |
+| 列 | **Name**、**台数** (`Instances` の数)、**希望**、**最小**、**最大**、**起動テンプレート** (無ければ起動設定の名前)、**ヘルスチェックタイプ**、サブネット、ターゲットグループ、停止中のプロセス、状態 (`Status`。削除中だけ値がある)、作成日時、ARN、Tags |
+| 詳細 | インスタンスの表 (ID、AZ、ライフサイクルの状態、ヘルス、起動テンプレートのバージョン) |
+| リレーション | `instances` (`Instances[].InstanceId`)、`subnets` (`VPCZoneIdentifier` をカンマで分ける)、`target_groups` (`TargetGroupARNs[]`)、`launch_templates` (`LaunchTemplate` と、`MixedInstancesPolicy` の基本と上書き) |
+| 備考 | インスタンスの一覧は自動で変わるため、正規化 JSON から除く。インスタンスに伝播するタグのキーは `PropagatedTagKeys` として含める |
+
+#### `ec2.launch-template` — 起動テンプレート
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | `ec2:DescribeLaunchTemplates`。ID のフィルタが無いので、ID での取得は 1 件ずつ `LaunchTemplateIds` で行う。存在しない ID に AWS は `InvalidLaunchTemplateId.Malformed` を返すことがあり、`NotFound` と同じく「無い」とみなす |
+| ID / 名前 | `LaunchTemplateId` / `LaunchTemplateName` |
+| 列 | **Name**、**Launch Template ID**、**既定のバージョン**、**最新のバージョン**、**作成日時**、作成者、Tags |
+| 遅延取得 | 詳細を開いたとき: `ec2:DescribeLaunchTemplateVersions` (`$Default` と `$Latest`) |
+| 詳細 | 既定と最新のバージョンの表 (バージョン、AMI、インスタンスタイプ、キーペア、セキュリティグループ、インスタンスプロファイル、ユーザーデータの有無、説明) |
+| リレーション | なし (Auto Scaling グループから参照される側) |
+| 備考 | ユーザーデータは秘匿値を含みうるので、応答を受け取った直後に捨て、有無だけを残す。スナップショットではバージョンの内容を取得しない (AUD-12) |
+
 #### `iam.instance-profile` — インスタンスプロファイル
 
 | 項目 | 内容 |
@@ -180,7 +255,21 @@ EC2 の応答の多くには ARN が無いため、`arn:<パーティション>:
 | 詳細 | 信頼ポリシー (JSON)、アクセス許可の境界、最終使用日時とリージョン、タグ、ポリシーの表 (管理ポリシーは名前と ARN、インラインポリシーは名前)。信頼ポリシー以外は遅延取得 |
 | リレーション | なし (インスタンスプロファイルから参照される側) |
 
-### 3.4 複合ビュー
+### 3.4 DNS
+
+#### `route53.hosted-zone` — ホストゾーン
+
+| 項目 | 内容 |
+| --- | --- |
+| 取得 | `route53:ListHostedZones` (グローバル)、タグは `ListTagsForResources` (1 回に 10 件まで)。API の上限がアカウント全体で毎秒 5 回なので、並列にしない |
+| ID / 名前 | `Id` から `/hostedzone/` を除いたもの / `Name` (末尾の `.` を除く) |
+| 列 | **Name**、**Hosted Zone ID**、**プライベートか**、**レコード数**、**コメント**、管理しているサービス (`LinkedService`)、Tags |
+| 遅延取得 | 詳細を開いたとき: `route53:GetHostedZone`、`ListResourceRecordSets` (先頭の 1000 件まで) |
+| 詳細 | ネームサーバー、関連付けた VPC、レコードの表 (名前、タイプ、ルーティング、TTL、値)。1000 件を超えるときは、表示した件数と全体の件数を示す |
+| リレーション | なし |
+| 備考 | サイドバーでは Network に置く。レコード数は正規化 JSON から除く (レコードの追加で、タグの編集が「状態が変わった」とならないように) |
+
+### 3.5 複合ビュー
 
 #### `view.alb-routing` — ALB ルーティング一覧 (Phase 02)
 
@@ -205,6 +294,9 @@ EC2 の応答の多くには ARN が無いため、`arn:<パーティション>:
 | `ec2.elastic-ip` | 03 | 04 (関連付け、解除) | — | — | — |
 | `ec2.image` | 03 | — | — | — | — |
 | `ec2.volume` | 03 | — | — | — | — |
+| `ec2.internet-gateway`、`ec2.nat-gateway`、`ec2.vpc-endpoint`、`ec2.transit-gateway` | 07 | — | — | — | — |
+| `autoscaling.group`、`ec2.launch-template` | 07 | — | — | — | — |
+| `acm.certificate`、`route53.hosted-zone` | 07 | — | — | — | — |
 | `iam.instance-profile` | — | — | — | — | — |
 | `iam.role` | 03 | — | — | — | — |
 
@@ -225,6 +317,7 @@ tags:
 - キーは 1 - 128 文字、値は 0 - 256 文字、`aws:` で始まるものを除いて 50 個まで。
 - `aws:` で始まるタグは AWS が管理し、利用者は変更できない。`tags` には出さず、コメントで見せる。利用者が `aws:` で始まるキーを足したらエラーにする。
 - 値の変更は上書き (`CreateTags` など) で行い、先に削除しない。追加と削除が両方あるときは追加を先にするが、一時的に 50 個を超えるときだけ削除を先にする。
+- Auto Scaling グループのタグには、インスタンスに伝播するか (`PropagateAtLaunch`) の設定がある。値の変更では今の設定を保ち、新しいタグは伝播させない。伝播するタグのキーはコメントで見せる。伝播の設定そのものは変えられない。
 - IAM はタグのキーの大文字と小文字を区別しない。大文字と小文字だけが違うキーが 2 つあればエラーにし、大文字と小文字だけを変えるときは削除を先にする。
 
 #### セキュリティグループのルール (`ingress` / `egress`)
@@ -342,4 +435,5 @@ moto が対応していない挙動は `Stubber` で応答を与えて確認し�
 
 - 決定: IAM ロールは全ロールを `ListRoles` で取得し、詳細 (ポリシー) は開いたときに取得する。実測してあまりに遅ければ再検討する (P2-17)。
 - 決定: セキュリティグループのルール ID を利用者に意識させない ([04-mutation.md](04-mutation.md))。
-- 決定 (2026-12-24、P2-19): インターネットゲートウェイ、NAT ゲートウェイ、VPC エンドポイントなど、ルートのターゲットになる種別は、当面足さない。ID の接頭辞 (`igw-`、`nat-` など) で種類が分かり、ENI 宛てのルートはリレーションでたどれる。手動確認でも要望は出なかった。ルートの編集 (Phase 04) で、ターゲットを名前で選びたくなったら再検討する ([バックログ](../../tasks/backlog.md))。
+- 決定 (2026-12-25、Phase 07): 下の P2-19 の決定を改め、ルートの行き先のうち 4 種別を足す。関連をたどる途中で行き止まりになるのを減らすため。
+- 決定 (2026-12-24、P2-19。Phase 07 で変更): インターネットゲートウェイ、NAT ゲートウェイ、VPC エンドポイントなど、ルートのターゲットになる種別は、当面足さない。ID の接頭辞 (`igw-`、`nat-` など) で種類が分かり、ENI 宛てのルートはリレーションでたどれる。手動確認でも要望は出なかった。ルートの編集 (Phase 04) で、ターゲットを名前で選びたくなったら再検討する ([バックログ](../../tasks/backlog.md))。

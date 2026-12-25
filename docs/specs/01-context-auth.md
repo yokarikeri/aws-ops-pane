@@ -79,11 +79,11 @@ Config(
 
 - 有効リージョン: `ec2:DescribeRegions` (既定では有効なリージョンだけが返る)。
 - フォールバック: `session.get_available_regions("ec2")`。
-- IAM はグローバルなので、リージョンを切り替えても IAM の種別は再取得しない (グラフ間で引き継ぐ)。引き継ぐのは、プロファイル、アカウント、呼び出し元の ARN がすべて同じで、前回の取得に成功した種別だけ。`Ctrl+R` では必ず取得し直す。
+- IAM と Route 53 はグローバルなので、リージョンを切り替えてもこれらの種別は再取得しない (グラフ間で引き継ぐ)。引き継ぐのは、プロファイル、アカウント、呼び出し元の ARN がすべて同じで、前回の取得に成功した種別だけ。`Ctrl+R` では必ず取得し直す。
 
 ### 3.6 必要な権限 (読み取り)
 
-`sts:GetCallerIdentity`、`ec2:Describe*`、`elasticloadbalancing:Describe*`、`iam:ListInstanceProfiles`、`iam:ListRoles`、`iam:GetRole`、`iam:ListAttachedRolePolicies`、`iam:ListRolePolicies`。任意で `account:GetAccountInformation` (アカウント名) と `iam:ListAccountAliases`。
+`sts:GetCallerIdentity`、`ec2:Describe*`、`elasticloadbalancing:Describe*`、`iam:ListInstanceProfiles`、`iam:ListRoles`、`iam:GetRole`、`iam:ListAttachedRolePolicies`、`iam:ListRolePolicies`、`autoscaling:DescribeAutoScalingGroups`、`acm:ListCertificates`、`acm:DescribeCertificate`、`acm:ListTagsForCertificate`、`route53:ListHostedZones`、`route53:GetHostedZone`、`route53:ListTagsForResources`、`route53:ListResourceRecordSets`。任意で `account:GetAccountInformation` (アカウント名) と `iam:ListAccountAliases`。
 
 AWS 管理ポリシーなら `ReadOnlyAccess` か `ViewOnlyAccess` で足りる想定 (Phase 01 の手動確認で確かめる)。不足分は種別単位の「権限不足」として表示する ([RES-07](02-resource-graph.md))。
 

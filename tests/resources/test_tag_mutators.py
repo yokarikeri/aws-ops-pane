@@ -47,7 +47,12 @@ def test_every_type_but_the_instance_profile(ec2: Any, tmp_path: Path) -> None:
             assert known <= {Precheck.DRY_RUN_OK, Precheck.PARAMS_OK, Precheck.POLICY_OK}, key
             outcome = service.apply(proposal, graph, lambda *_args: None)
             assert outcome.status is ChangeStatus.SUCCESS, outcome.record
-            assert outcome.after is not None and outcome.after[key].tags == tags, key
+            assert outcome.after is not None
+            if adapter.type_id == "ec2.launch-template":  # moto describes it with its first tags
+                found = ec2.describe_tags(Filters=[{"Name": "resource-id", "Values": [key.id]}])
+                assert {tag["Key"]: tag["Value"] for tag in found["Tags"]} == {**tags, "b": "2"}
+                continue
+            assert outcome.after[key].tags == tags, key
 
 
 def test_iam_keys_differing_in_case_only() -> None:

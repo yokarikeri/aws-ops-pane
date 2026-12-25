@@ -53,7 +53,7 @@ def test_every_type_can_be_fetched_by_id() -> None:
         assert list(found) == [chosen.key], adapter.type_id
         assert found[chosen.key].name == chosen.name
         assert found[chosen.key].arn == chosen.arn
-        if adapter.type_id != "iam.role":  # GetRole returns more than ListRoles
+        if adapter.type_id not in ("iam.role", "acm.certificate"):  # listed without tags
             assert fingerprint(adapter, found[chosen.key]) == fingerprint(adapter, chosen)
 
 
@@ -71,9 +71,10 @@ def test_reading_calls_no_api_that_returns_secrets(monkeypatch: pytest.MonkeyPat
     graph = load()
     current(*(graph.resources(adapter.type_id)[0].key for adapter in registry.all()))
     assert {"DescribeInstances", "GetRole"} <= called
-    # DescribeInstanceAttribute can return the user data.
-    allowed = {name for name in called if name.startswith(("Describe", "List"))} | {"GetRole"}
-    assert called <= allowed - {"DescribeInstanceAttribute"}
+    allowed = {name for name in called if name.startswith(("Describe", "List"))}
+    allowed |= {"GetRole", "GetHostedZone"}
+    # These can return the user data.
+    assert called <= allowed - {"DescribeInstanceAttribute", "DescribeLaunchTemplateVersions"}
 
 
 def _shuffled(value: Any, path: str, chooser: random.Random, declared: frozenset[str]) -> Any:

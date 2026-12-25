@@ -13,7 +13,7 @@
 | [05-audit.md](05-audit.md) | `AUD` | スナップショット、変更記録、ローカル Git | 03 |
 | [06-i18n-timezone.md](06-i18n-timezone.md) | `I18N` | 多言語、タイムゾーン | 01, 02 |
 | [07-config.md](07-config.md) | `CFG` | 設定ファイル、状態ファイル、コマンドライン | 01 |
-| [08-resource-catalog.md](08-resource-catalog.md) | `CAT` | 種別ごとの API、列、リレーション、変更可否 | 01 - 04 |
+| [08-resource-catalog.md](08-resource-catalog.md) | `CAT` | 種別ごとの API、列、リレーション、変更可否 | 01 - 04、07 |
 | [09-dev-environment.md](09-dev-environment.md) | `DEV` | 開発環境、`pyproject.toml`、テスト、品質ゲート | 01 |
 | [10-organization.md](10-organization.md) | `ORG` | マルチアカウント基盤 (Organizations、Control Tower、IdC) の構築と保守 | 05 |
 

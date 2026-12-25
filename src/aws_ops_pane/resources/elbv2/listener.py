@@ -53,13 +53,7 @@ class ListenerAdapter(ResourceAdapter):
             max_width=60,
         ),
         ColumnDef("ssl_policy", "col.ssl_policy", "SslPolicy", default=False),
-        ColumnDef(
-            "certificates",
-            "col.certificates",
-            "Certificates[].CertificateArn",
-            default=False,
-            max_width=80,
-        ),
+        ref_column("certificates", "col.certificates", "certificates", default=False, max_width=80),
         ColumnDef("arn", "col.arn", "ListenerArn", default=False, max_width=80),
         tags_column(),
     )
@@ -69,6 +63,12 @@ class ListenerAdapter(ResourceAdapter):
             "target_groups",
             TARGET_GROUP,
             lambda res, _graph: forwarded_to(res.raw.get("DefaultActions")),
+            reverse="listeners",
+        ),
+        RelationDef(
+            "certificates",
+            "acm.certificate",
+            "Certificates[].CertificateArn",
             reverse="listeners",
         ),
     )
