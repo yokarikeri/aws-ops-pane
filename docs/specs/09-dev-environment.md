@@ -240,6 +240,8 @@ moto とは別の実装で API の操作を確かめる、任意の結合テス�
 | `elbv2:DeleteRule` | WILL WORK | `elbv2/op-contract-delete-rule`、`elbv2/delete-rule-then-not-found` |
 | `elbv2:SetRulePriorities` | WILL WORK | `elbv2/set-rule-priorities-reorders-rules` |
 
+2026-12-25 に開発機を 1.0.1386 へ更新し、結合テスト 12 件の合格を確かめた。この版での判定のやり直しはしていない。
+
 判定が変わる条件: `RebootInstances` は、fail のトレースが pass になること。ほかの条件やアクションを持つルールは判定していない。インスタンスの起動・停止は、結合テストには含めず、moto と実機で確かめる。
 
 新しい操作は、使う時点で同じ手順を最新リリースで行って確認する。
