@@ -4,6 +4,20 @@ version = "0.1.0"
 description = "TUI mini AWS management console for day-to-day operations"
 readme = "README.md"
 requires-python = ">=3.14"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "yokarikeri" }]
+keywords = ["aws", "tui", "terminal", "textual", "operations"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: System Administrators",
+    "Natural Language :: English",
+    "Natural Language :: Japanese",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: System :: Systems Administration",
+]
 dependencies = [
     "textual>=8.2,<9",
     "boto3>=1.44",
@@ -11,6 +25,10 @@ dependencies = [
     "ruamel.yaml>=0.19",
     "jmespath>=1.0",
 ]
+
+[project.urls]
+Repository = "https://github.com/yokarikeri/aws-ops-pane"
+Issues = "https://github.com/yokarikeri/aws-ops-pane/issues"
 
 [project.scripts]
 aws-ops-pane = "aws_ops_pane.cli:main"

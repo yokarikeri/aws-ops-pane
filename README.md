@@ -2,6 +2,8 @@
 
 TUI 版の簡易 AWS マネジメントコンソール。ペイン表示で日々の運用 (Ops) を完結させることを狙う。
 
+*An unofficial terminal UI for day-to-day AWS operations: browse related resources, edit them as YAML with checks and a preview, and keep every change in a local Git repository. The interface is available in English and Japanese; the documentation is in Japanese.*
+
 > **状態: 閲覧、変更、記録、再実行がひととおりできる (0.1.0)。** 変更できる対象は [リソースカタログ §4](docs/specs/08-resource-catalog.md)。進み具合は [tasks/README.md](tasks/README.md)。
 
 ## 何をするツールか
@@ -15,44 +17,19 @@ TUI 版の簡易 AWS マネジメントコンソール。ペイン表示で日�
 
 初期の対象は VPC / サブネット / ルートテーブル、ALB 周辺、EC2 周辺 (詳細は [リソースカタログ](docs/specs/08-resource-catalog.md))。
 
-## ドキュメント
-
-| 文書 | 内容 |
-| --- | --- |
-| [docs/development-plan.md](docs/development-plan.md) | 開発計画書: 目的、スコープ、技術スタック、フェーズ計画、リスク、未決事項 |
-| [docs/design.md](docs/design.md) | 設計書: アーキテクチャ、データモデル、主要フロー、設計判断 |
-| [docs/specs/](docs/specs/README.md) | 機能別の仕様 (簡易 SDD) |
-| [tasks/](tasks/README.md) | フェーズごとの計画・タスク・バックログ・教訓 |
-| [docs/manual-verification.md](docs/manual-verification.md) | 実アカウントでの手動確認に使う、検証用アカウントとリソースの作り方 |
-| [AGENTS.md](AGENTS.md) | コーディングエージェント (と人間) 向けの作業ルール |
-
 ## 導入
 
 前提: Linux (WSL2 上の Ubuntu で確認)、Python 3.14、[uv](https://docs.astral.sh/uv/)、AWS CLI v2、Git。
 
 ```sh
-uv tool install /path/to/aws-ops-pane   # このリポジトリを clone した場所
-aws-ops-pane doctor                     # 足りないものと設定の誤りを調べる
+uv tool install git+https://github.com/yokarikeri/aws-ops-pane
+aws-ops-pane doctor             # 足りないものと設定の誤りを調べる
 aws-ops-pane --profile <name>
 ```
 
-更新は、リポジトリを新しくしてから `uv tool install --reinstall /path/to/aws-ops-pane`。削除は `uv tool uninstall aws-ops-pane`。
+更新は `uv tool upgrade aws-ops-pane`。削除は `uv tool uninstall aws-ops-pane`。
 
 設定は無くても動く。変えたいときは [設定例](docs/examples/config.toml) を `~/.config/aws-ops-pane/config.toml` に置く。本番のプロファイルは、`profile_rules` で `protected` か `read_only` にしておくとよい。
-
-## 開発環境
-
-前提: Linux (WSL2 上の Ubuntu で確認)、[mise](https://mise.jdx.dev/)、Git。
-
-```sh
-mise install        # aws-cli / python / uv / ruff を導入
-mise run setup      # Python 依存を導入し、コミット前フックを有効にする
-mise run check      # lint + typecheck + test
-mise run run        # TUI を起動 (プロファイルの選択画面が開く)
-mise run run -- --profile <name> --region ap-northeast-1
-```
-
-タスク一覧は `mise tasks`、定義は [mise.toml](mise.toml)。
 
 ## 使い方
 
@@ -103,3 +80,40 @@ SSO のセッションが切れていると、`aws sso login` を実行するか
 - 自動テストは実 AWS に接続しない (moto とスタブを使う)。
 - 変更系の操作は必ず検証ゲートと最終確認を通り、適用前の状態が記録できない場合は実行しない。
 - 認証情報は保持しない。AWS CLI / botocore の認証チェーンとトークンキャッシュをそのまま使う。
+
+## 開発
+
+前提: Linux (WSL2 上の Ubuntu で確認)、[mise](https://mise.jdx.dev/)、Git。
+
+```sh
+git clone https://github.com/yokarikeri/aws-ops-pane.git && cd aws-ops-pane
+mise trust          # このリポジトリの mise.toml を信頼する
+mise install        # aws-cli / python / uv / ruff を導入
+mise run setup      # Python 依存を導入し、コミット前フックを有効にする
+mise run check      # lint + typecheck + test
+mise run run        # TUI を起動 (プロファイルの選択画面が開く)
+mise run run -- --profile <name> --region ap-northeast-1
+```
+
+タスク一覧は `mise tasks`、定義は [mise.toml](mise.toml)。
+
+作業の進め方と規約は [AGENTS.md](AGENTS.md)。
+
+## ドキュメント
+
+| 文書 | 内容 |
+| --- | --- |
+| [docs/development-plan.md](docs/development-plan.md) | 開発計画書: 目的、スコープ、技術スタック、フェーズ計画、リスク、未決事項 |
+| [docs/design.md](docs/design.md) | 設計書: アーキテクチャ、データモデル、主要フロー、設計判断 |
+| [docs/specs/](docs/specs/README.md) | 機能別の仕様 (簡易 SDD) |
+| [tasks/](tasks/README.md) | フェーズごとの計画・タスク・バックログ・教訓 |
+| [docs/manual-verification.md](docs/manual-verification.md) | 実アカウントでの手動確認に使う、検証用アカウントとリソースの作り方 |
+| [AGENTS.md](AGENTS.md) | コーディングエージェント (と人間) 向けの作業ルール |
+
+## ライセンス
+
+Copyright 2026 yokarikeri
+
+[Apache License 2.0](LICENSE) で公開している。無保証で、AWS への変更とその結果 (料金を含む) は利用者の責任になる。まず検証用のアカウントか `--read-only` で試すこと。
+
+個人が開発する非公式のツールで、Amazon Web Services とは関係がない。

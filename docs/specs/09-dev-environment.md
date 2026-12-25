@@ -264,9 +264,10 @@ moto とは別の実装で API の操作を確かめる、任意の結合テス�
 
 ### 3.7 配布
 
-- 利用者は `uv tool install <リポジトリの場所>` で導入する。Python 3.14 が要る。AWS CLI と Git は別に入れてもらい、`aws-ops-pane doctor` で確かめる。
+- 利用者は `uv tool install git+https://github.com/yokarikeri/aws-ops-pane` で導入する (clone した場所を指定してもよい)。Python 3.14 が要る。AWS CLI と Git は別に入れてもらい、`aws-ops-pane doctor` で確かめる。
 - バージョンは `pyproject.toml` の `version` を正とし、セマンティックバージョニングに従う。1.0.0 までは、変更ドキュメントと記録の形式を変えるときにマイナーを上げる。
-- ある程度完成したら GitHub で公開する。ライセンスの第一候補は Apache License 2.0。確定するまでは、`LICENSE` もパッケージのメタデータのライセンスも置かない。
+- GitHub で公開する。ライセンスは Apache License 2.0 (`LICENSE` と、`pyproject.toml` の `license`)。PyPI には公開しない。
+- 公開前に、コミット履歴も含めて、認証情報と実在の ID・名前が無いことを `gitleaks` と目視で確かめた (2026-12-25)。
 
 ### 3.8 手動確認
 

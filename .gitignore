@@ -27,6 +27,7 @@ snapshot_report.html
 mise.local.toml
 *.local.toml
 .claude/settings.local.json
+CLAUDE.local.md
 
 # 監査ディレクトリをリポジトリ直下に置いて試す場合の保険 (アカウント ID などを含む)
 /audit/
@@ -38,4 +39,6 @@ mise.local.toml
 !.vscode/settings.json
 *.swp
 .DS_Store
+
+# 作業用の一時ファイル
 .tmp/

@@ -32,7 +32,7 @@
 
 依存の追加は `uv add <pkg>` / `uv add --dev <pkg>`。`pyproject.toml` を手で編集した場合は `uv lock` を実行する。
 
-本ツール開発における検証環境の再認証が必要な場合は `( export BROWSER=wsl-browse-chrome; aws sso login --sso-session <name> )` (WSL 内から Windows の Chrome を起動して認証) を実行する。
+検証環境の再認証が必要な場合は `aws sso login --sso-session <name>` を実行する。実際のセッション名やブラウザの指定など、環境に固有の手順は `CLAUDE.local.md` (コミットしない) に書く。
 
 ## アーキテクチャ上の必須ルール
 
@@ -71,6 +71,7 @@
 - AWS Emulator を使う前に `aws sts get-caller-identity` がアカウント `000000000000` を返すことを確認する。それ以外なら実 AWS に向いているので中止する。
 - TLS 検証を無効化しない (`verify=False`、`--no-verify-ssl` は禁止)。
 - 実在のアカウント ID、ARN、プロファイル名、SSO セッション名、認証情報をコード・テスト・ドキュメント・コミットに含めない。例示には `123456789012` と架空の名前を使う。
+- このリポジトリは公開している。コミットした内容は、後で消しても取り戻せないものとして扱う。
 - `.aws-emulator/` と監査ディレクトリの中身をコミットしない。
 - `scripts/verify-env/` は、ユーザーが実アカウントに手動確認用のリソースを作るためのもの ([docs/manual-verification.md](docs/manual-verification.md))。エージェントが実行してよい相手は、AWS Emulator と検証用メンバーアカウントだけ (`create-member-account.sh` は管理アカウントを変更するので除く)。
 - AWS Emulator の更新は、`scripts/update-aws-emulator.sh` で行ってよい (2026-11-17 にユーザーが許可)。`sudo` がパスワードを求める環境では実行できないので、その場合はユーザーに依頼する。
